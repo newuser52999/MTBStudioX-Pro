@@ -25,7 +25,7 @@ public:
   Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover, Managed, ModelFile, Browse,
   Learn, Retest, Learning, Findings, Report, QuestionLabel, AnswerLabel, SourcesLabel, ReportLabel,
   Online, Apply, RenderStatus, GpuTests, GpuStatus,
-  ImportData, ExportData, DataLabel, DataChoice, DataPreview, DataSave, DataCancel
+  ImportData, ExportData, DataLabel, DataChoice, DataPreview, DataSave, DataCancel, DataQuery, DataFind
  };
  using DataPicker=std::function<std::filesystem::path(bool)>;
 private:
@@ -70,6 +70,7 @@ private:
  bool reviewing_=false;
  std::vector<ai::direct::Record> batch_;
  std::shared_ptr<ai::direct::Store> export_db_;
+ std::unique_ptr<ai::native_data::Engine> native_data_;
  std::vector<std::string> data_ids_;
  std::string selected_json_;
  bool busy()const{return reviewing_||opening_.valid()||answering_.valid()||listing_.valid()||studying_.valid();}
@@ -172,6 +173,8 @@ private:
    ShowWindow(GetDlgItem(window_,id),show_results_&&!reviewing_?SW_SHOWNA:SW_HIDE);
   for(int id:{DataLabel,DataChoice,DataPreview,DataSave,DataCancel})
    ShowWindow(GetDlgItem(window_,id),reviewing_?SW_SHOWNA:SW_HIDE);
+  for(int id:{DataQuery,DataFind})
+   ShowWindow(GetDlgItem(window_,id),reviewing_&&native_data_&&native_data_->indexed()?SW_SHOWNA:SW_HIDE);
   enable(DataSave,reviewing_&&(!batch_.empty()||!selected_json_.empty()));
   enable(ImportData,!busy());
   enable(ExportData,!busy());
@@ -565,6 +568,8 @@ private:
  void end_review(const std::wstring& message){
   reviewing_=false;
   batch_.clear();
+  native_data_.reset();
+  set(DataQuery,L"");
   export_db_.reset();
   data_ids_.clear();
   selected_json_.clear();
@@ -577,10 +582,27 @@ private:
   selected_json_.clear();
   const auto i=static_cast<std::size_t>(SendDlgItemMessageW(window_,DataChoice,CB_GETCURSEL,0,0));
   std::string json;
-  if(i<data_ids_.size()&&ai::direct::export_one(*export_db_,data_ids_[i].substr(7),json))
+  if(i<data_ids_.size()&&native_data_&&native_data_->get(data_ids_[i].substr(7),json))
    selected_json_=std::move(json);
   set(DataPreview,selected_json_.empty()?L"This entry has no valid direct import metadata.":wide(selected_json_));
   enable(DataSave,!selected_json_.empty());
+ }
+ void find_data(){
+  if(!native_data_||!native_data_->indexed())return;
+  const auto query=read(DataQuery);
+  data_ids_.clear();
+  if(query.empty())data_ids_=export_db_->ids_with_prefix("direct:");
+  else for(const auto& id:native_data_->search(query))data_ids_.push_back("direct:"+id);
+  SendDlgItemMessageW(window_,DataChoice,CB_RESETCONTENT,0,0);
+  for(const auto& id:data_ids_){
+   const auto label=wide(id.substr(7));
+   if(SendDlgItemMessageW(window_,DataChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()))<0)
+    throw std::runtime_error("Cannot list native matches");
+  }
+  SendDlgItemMessageW(window_,DataChoice,CB_SETCURSEL,0,0);
+  select_reference();
+  if(data_ids_.empty())set(DataPreview,L"No matches. Clear the search and press Find to list all references.");
+  set(Status,L"MTB Native Data Engine | "+std::to_wstring(data_ids_.size())+L" local results");
  }
  void review_data(int id){
   if(directory_.empty()){set(Status,L"Local AI folder unavailable.");return;}
@@ -610,12 +632,14 @@ private:
    export_db_=std::make_shared<ai::direct::Store>();
    if(!export_db_->load_from_file(directory_/"knowledge.mtbknowledge"))
     return end_review(L"Local knowledge file is missing or unreadable.");
+   native_data_=std::make_unique<ai::native_data::Engine>(directory_,*export_db_);
    data_ids_=export_db_->ids_with_prefix("direct:");
    if(data_ids_.empty())return end_review(L"No direct references to export.");
    for(const auto& key:data_ids_)add(wide(key.substr(7)));
    set(DataLabel,L"Reference ID");
    set(DataSave,L"Save copy...");
-   status_=L"Review the selected reference before saving a local copy.";
+   status_=native_data_->indexed()?L"MTB Native Data Engine | Search local references or select an ID.":
+     L"Local index unavailable. Select an ID from the knowledge file.";
   }
   SendDlgItemMessageW(window_,DataChoice,CB_SETCURSEL,0,0);
   if(export_db_)select_reference();
@@ -654,6 +678,7 @@ private:
   if(reviewing_){
    if(id==DataCancel||id==IDCANCEL)end_review(L"Cancelled. No changes saved.");
    else if(id==DataSave)save_data();
+   else if(id==DataFind)find_data();
    return;
   }
   if((id==ImportData||id==ExportData)&&!busy()){review_data(id);return;}
@@ -807,6 +832,9 @@ private:
   control(L"STATIC",L"",DataLabel,0,18,336,122,25);
   control(L"COMBOBOX",L"",DataChoice,WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,142,332,540,220);
   control(L"EDIT",L"",DataPreview,multi|ES_READONLY,18,367,664,259);
+  const auto query=control(L"EDIT",L"",DataQuery,edit,18,635,296,32);
+  SendMessageW(query,EM_SETLIMITTEXT,256,0);
+  control(L"BUTTON",L"Find",DataFind,button,320,635,80,32);
   control(L"BUTTON",L"Cancel",DataCancel,button,408,635,124,32);
   control(L"BUTTON",L"",DataSave,button,542,635,140,32);
   refresh();

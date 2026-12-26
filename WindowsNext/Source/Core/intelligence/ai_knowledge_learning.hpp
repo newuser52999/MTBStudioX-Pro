@@ -245,6 +245,12 @@ class EnhancedKnowledgeBase final {
     return true;
   }
 public:
+  // Visit a consistent snapshot one record at a time. Do not re-enter the store.
+  template<class Visitor> void visit_direct(Visitor visit) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& e : entries_) if (e.id.rfind("direct:",0)==0) visit(e);
+  }
+
   std::vector<std::string> ids_with_prefix(std::string_view prefix) const {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<std::string> result;

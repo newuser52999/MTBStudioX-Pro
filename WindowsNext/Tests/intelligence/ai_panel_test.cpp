@@ -355,6 +355,14 @@ static void exercise_data(const fs::path& dir,const ai::startup::Preferences& cf
  host.click(Panel::DataSave);
  check(host.read(Panel::Status).find(L"Import failed")==0,"duplicate accepted");
  host.click(Panel::ExportData);
+ check(IsWindowVisible(host.field(Panel::DataFind))&&fs::exists(dir/"AI"/"mtb-native-v1.sqlite"),"native index missing");
+ SetDlgItemTextW(host.window,Panel::DataQuery,L"absentterm");
+ host.click(Panel::DataFind);
+ check(!host.enabled(Panel::DataSave),"empty search exported a previous selection");
+ SetDlgItemTextW(host.window,Panel::DataQuery,L"Quartzclock");
+ host.click(Panel::DataFind);
+ check(host.enabled(Panel::DataSave)&&host.read(Panel::DataPreview).find(L"Quartzclock")!=std::wstring::npos,
+       "native ranked panel lookup");
  std::ofstream(output)<<"keep\n";
  host.click(Panel::DataSave);
  std::string line;

@@ -11,6 +11,7 @@ try {
     if(argc!=5) {
         std::cerr<<"mtb_direct_data import <AI-directory> <studio> <input.jsonl>\n"
                    "mtb_direct_data export <AI-directory> <original-id> <new.jsonl>\n";
+        std::cerr<<"mtb_direct_data search <AI-directory> <studio> <query>\n";
         return 1;
     }
     const auto command=fs::path(argv[1]).u8string();
@@ -30,10 +31,24 @@ try {
         std::cout<<"Saved. Reconnect Local AI to reload references.\n";
         return 0;
     }
+    if(command=="search"){
+        dd::Store db;
+        if(!db.load_from_file(directory/"knowledge.mtbknowledge"))return 4;
+        mtb::ai::native_data::Engine engine(directory,db);
+        if(!engine.indexed())return 8;
+        for(const auto& id:engine.search(file.u8string(),key)){
+            std::string json;
+            if(!engine.get(id,json))return 4;
+            std::cout<<json<<"\n";
+        }
+        return 0;
+    }
     if(command=="export") {
         dd::Store db;
         std::string json;
-        if(!db.load_from_file(directory/"knowledge.mtbknowledge")||!dd::export_one(db,key,json)) return 4;
+        if(!db.load_from_file(directory/"knowledge.mtbknowledge") ) return 4;
+        mtb::ai::native_data::Engine engine(directory,db);
+        if(!engine.get(key,json))return 4;
         json+='\n';
 #ifdef _WIN32
         FILE* out=nullptr;
