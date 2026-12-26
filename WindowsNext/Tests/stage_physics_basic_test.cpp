@@ -1,6 +1,7 @@
 #include "../Source/Core/stage_physics_basic.hpp"
 #include "../Source/Core/platformer_physics_character.hpp"
 #include <cmath>
+#include <limits>
 using namespace mtb;
 
 // One 60 Hz frame: controller, world step, then collision response.
@@ -60,6 +61,58 @@ int main(){
     auto c=physics.callbacks();
     if(!c.add_body({7,0,0,1,0})||c.add_body({7,0,0,0,0})||c.add_body({0,0,0,0,0}))return 13;
     if(c.set_velocity(8,0,0)||c.set_position(7,std::nan(""),0)||c.step(-1)||c.remove_body(8))return 14;
+    // Finite hazard rates can still overflow when several contacts are summed.
+    stage::InteractiveStage hazards;
+    for(std::uint64_t id=200;id<205;++id){
+        stage::InteractiveObject h;h.visual.id=id;h.visual.bounds={0,0,10,10};h.kind=stage::ObjectKind::Hazard;
+        if(!hazards.add(h))return 25;
+        if(!hazards.configure_hazard(id,100000,0,0))return 26;
+    }
+    auto hazard_items=hazards.objects();
+    for(auto& item:hazard_items)if(item.kind==stage::ObjectKind::Hazard)
+        item.damage_per_second=(std::numeric_limits<double>::max)();
+    if(!hazards.replace_all(hazard_items)||!bridge.register_character({10,1,1,0,0}))return 27;
+    stage::PhysicsBridge::CharacterContact contact;
+    if(!bridge.query_character_contacts(hazards,10,{1,1,1,1},.25,contact)||
+       !std::isfinite(contact.hazard_damage)||
+       contact.hazard_damage!=(std::numeric_limits<double>::max)())return 28;
+    stage::PhysicsBridge::CharacterResolution hazard_resolution;
+    if(!bridge.resolve_character_motion(hazards,10,{1,1,1,1},{1,1,1,1},.25,hazard_resolution)||
+       !std::isfinite(hazard_resolution.hazard_damage)||
+       hazard_resolution.hazard_damage!=(std::numeric_limits<double>::max)())return 29;
+    if(!bridge.unregister_character(10))return 30;
+
+    // Collision tolerances must scale with tiny world units, not impose a 1-unit floor.
+    stage::InteractiveStage micro_world;
+    stage::InteractiveObject micro_wall;
+    micro_wall.visual.id=901;
+    micro_wall.visual.bounds={5e-19,-1e-18,1e-18,3e-18};
+    if(!micro_world.add(micro_wall)||!bridge.register_character({11,-1e-18,0,0,0}))return 31;
+    stage::PhysicsBridge::CharacterResolution micro_result;
+    if(!bridge.resolve_character_motion(micro_world,11,
+        {-1e-18,0,1e-18,1e-18},{1e-18,0,1e-18,1e-18},1.0/60.0,micro_result)||
+        !micro_result.hit_right||std::abs(micro_result.bounds.x-(-5e-19))>1e-32)return 32;
+    if(!bridge.unregister_character(11))return 33;
+
+    // Sweep collision edge arithmetic over 281 decimal scales without a fixed-unit epsilon.
+    if(!bridge.register_character({12,0,0,0,0}))return 34;
+    for(int exponent=-140;exponent<=140;++exponent){
+        const double scale=std::pow(10.0,static_cast<double>(exponent));
+        stage::InteractiveStage scaled_world;
+        stage::InteractiveObject scaled_wall;
+        scaled_wall.visual.id=902;
+        scaled_wall.visual.bounds={0.5*scale,-scale,scale,3.0*scale};
+        if(!scaled_world.add(scaled_wall))return 35;
+        const scene2d::Bounds from{-scale,0,scale,scale};
+        const scene2d::Bounds desired{scale,0,scale,scale};
+        stage::PhysicsBridge::CharacterResolution scaled_result;
+        if(!bridge.resolve_character_motion(scaled_world,12,from,desired,1.0/60.0,scaled_result)||
+           !scaled_result.hit_right||
+           std::abs(scaled_result.bounds.x+0.5*scale)>32.0*std::numeric_limits<double>::epsilon()*scale)
+            return 36;
+    }
+    if(!bridge.unregister_character(12))return 37;
+
     bridge.reset();
     if(physics.size()!=0)return 15;
     return 0;

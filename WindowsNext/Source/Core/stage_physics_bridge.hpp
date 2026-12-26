@@ -44,7 +44,7 @@ class PhysicsBridge {
  }
  static constexpr double fixed_step_=1.0/60.0;
  // A few rounding steps at the size of the numbers compared.
- static double edge_tolerance(double a,double b){return 4*2.220446049250313e-16*(std::max)({1.0,std::abs(a),std::abs(b)});}
+ static double edge_tolerance(double a,double b){return 4*2.220446049250313e-16*(std::max)(std::abs(a),std::abs(b));}
  // a is clearly before b: not merely equal to it after rounding.
  static bool before(double a,double b){return a<b-edge_tolerance(a,b);}
  // Overlap by more than rounding.
@@ -52,6 +52,12 @@ class PhysicsBridge {
   return before(a.x,b.x+b.width)&&before(b.x,a.x+a.width)&&before(a.y,b.y+b.height)&&before(b.y,a.y+a.height);
  }
  // The largest start whose far edge (start + size) does not pass edge.
+ static double saturating_damage_add(double accumulated,double damage){
+  const double limit=(std::numeric_limits<double>::max)();
+  if(!std::isfinite(accumulated)||accumulated<0)accumulated=limit;
+  if(!std::isfinite(damage)||damage<0)damage=limit;
+  return damage>limit-accumulated?limit:accumulated+damage;
+ }
  static double flush_before(double edge,double size){
   double start=edge-size;
   while(start+size>edge)start=std::nextafter(start,-HUGE_VAL);
@@ -165,7 +171,7 @@ public:
  if(!o.enabled||o.carrier||!o.visual.collidable||!o.visual.bounds.intersects(bounds))continue;
  if(o.kind==ObjectKind::Platform&&bounds.y+bounds.height<=o.visual.bounds.y+(std::max)(1.0,o.visual.bounds.height*.25))next.grounded=true;
  if(o.kind==ObjectKind::Door&&!stage.door_passable(o.visual.id))next.blocked_by_door=true;
- if(o.kind==ObjectKind::Hazard){double damage=stage.hazard_damage(o.visual.id,bounds,dt);if(damage>0){next.hazards.push_back(o.visual.id);next.hazard_damage+=damage;}}
+ if(o.kind==ObjectKind::Hazard){double damage=stage.hazard_damage(o.visual.id,bounds,dt);if(damage>0){next.hazards.push_back(o.visual.id);next.hazard_damage=saturating_damage_add(next.hazard_damage,damage);}}
  }
  result=std::move(next);return true;
  }
@@ -249,7 +255,7 @@ public:
  }
  for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Hazard&&o.visual.collidable&&o.visual.bounds.intersects(next.bounds)){
   const double damage=stage.hazard_damage(o.visual.id,next.bounds,dt);
-  if(damage>0){next.hazards.push_back(o.visual.id);next.hazard_damage+=damage;}
+  if(damage>0){next.hazards.push_back(o.visual.id);next.hazard_damage=saturating_damage_add(next.hazard_damage,damage);}
  }
  result=std::move(next);return true;
  }
