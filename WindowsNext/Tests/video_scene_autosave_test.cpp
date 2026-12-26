@@ -82,7 +82,37 @@ int main()
     invalid_workspace.preview_position_ms=2000U;
     if (recovery.save(scenes,invalid_workspace)) return 17;
 
-    if (!recovery.remove_snapshot() || fs::exists(snapshot)) return 14;
+    const auto backup = snapshot.parent_path() / "video_scenes.autosave.bak";
+    if (!recovery.remove_snapshot() || fs::exists(snapshot) ||
+        fs::exists(backup) || recovery.restore(restored)) return 14;
+    if (!recovery.remove_snapshot()) return 18;
+
+    // No primary must not leave a recoverable backup behind.
+    if (!recovery.save(scenes,workspace) ||
+        !recovery.save(scenes,workspace) || !fs::remove(snapshot) ||
+        !recovery.restore(restored) || !recovery.remove_snapshot() ||
+        fs::exists(backup) || recovery.restore(restored)) return 19;
+
+    // Refuse unexpected directories without deleting either entry.
+    if (!recovery.save(scenes,workspace) || !fs::create_directory(backup) ||
+        recovery.remove_snapshot() || !fs::is_regular_file(snapshot) ||
+        !fs::is_directory(backup)) return 20;
+    if (!fs::remove(backup)) return 21;
+
+    // Never follow a snapshot symlink to another file. Some Windows accounts
+    // cannot create symlinks; exercise this case wherever supported.
+    const auto unrelated = root / "unrelated.txt";
+    { std::ofstream out(unrelated); out << "keep"; }
+    fs::create_symlink(unrelated,backup,ec);
+    if (!ec) {
+        if (recovery.remove_snapshot() || !fs::is_regular_file(snapshot) ||
+            !fs::is_symlink(backup) || !fs::is_regular_file(unrelated)) return 22;
+        if (!fs::remove(backup)) return 23;
+    }
+    ec.clear();
+    if (!recovery.remove_snapshot() || fs::exists(snapshot) ||
+        recovery.restore(restored) || !fs::is_regular_file(unrelated)) return 24;
+    if (!fs::remove(snapshot.parent_path()) || !recovery.remove_snapshot()) return 25;
     fs::remove_all(root,ec);
     return 0;
 }

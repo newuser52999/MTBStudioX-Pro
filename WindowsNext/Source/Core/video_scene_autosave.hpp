@@ -225,12 +225,27 @@ public:
         if (!ready()) return false;
         namespace fs = std::filesystem;
         try {
-            const auto file = snapshot_path();
-            if (!fs::exists(file)) return true;
-            const auto canonical_file = fs::canonical(file);
-            if (!path_is_within(canonical_file, root_) ||
-                !fs::is_regular_file(canonical_file)) return false;
-            return fs::remove(canonical_file);
+            const auto directory = snapshot_path().parent_path();
+            const auto status = fs::symlink_status(directory);
+            if (status.type() == fs::file_type::not_found) return true;
+            if (!fs::is_directory(status) ||
+                !path_is_within(fs::canonical(directory), root_)) return false;
+
+            // Retire the fallback before the primary. Validate both entries
+            // before removing either; never follow links or remove directories.
+            // As with save/restore, the caller must serialize workspace access.
+            const fs::path candidates[] = {
+                directory / "video_scenes.autosave.bak",
+                snapshot_path()
+            };
+            for (const auto& file : candidates) {
+                const auto entry = fs::symlink_status(file);
+                if (entry.type() == fs::file_type::not_found) continue;
+                if (!fs::is_regular_file(entry) ||
+                    !path_is_within(fs::canonical(file), root_)) return false;
+            }
+            for (const auto& file : candidates) fs::remove(file);
+            return true;
         } catch (...) {
             return false;
         }
