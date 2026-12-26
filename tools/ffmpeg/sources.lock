@@ -1,0 +1,8 @@
+# name url ref commit
+zlib https://github.com/madler/zlib v1.3.1 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+x264 https://code.videolan.org/videolan/x264.git stable b35605ace3ddf7c1a5d67a2eb553f034aef41d55
+x265 https://bitbucket.org/multicoreware/x265_git 4.1 1d117bed4747758b51bd2c124d738527e30392cb
+aom https://aomedia.googlesource.com/aom v3.13.1 d772e334cc724105040382a977ebb10dfd393293
+amf https://github.com/GPUOpen-LibrariesAndSDKs/AMF v1.5.2 eadd00804d5f7e5cd8c85d540073198312870776
+ffmpeg https://github.com/FFmpeg/FFmpeg n9.1 74e4393595cf2b5857f0da925c4e0dd74ea306e5
+libvpl https://github.com/intel/libvpl v2.15.0 c45b5d786bf7cdabbe49ff1bab78693ad78feb78

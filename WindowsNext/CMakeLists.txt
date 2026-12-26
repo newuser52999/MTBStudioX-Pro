@@ -1042,7 +1042,7 @@ endif()
 
 # One verified download for both the native runtime and the Qt editor.
 if(WIN32)
- set(MTB_FFMPEG_ARCHIVE "" CACHE FILEPATH "Optional offline copy of ffmpeg-9.1-essentials_build.zip")
+ set(MTB_FFMPEG_ARCHIVE "" CACHE FILEPATH "Offline copy of the archive pinned in Source/Editor/ffmpeg_pin.cmake")
  add_custom_target(mtbstudiox_media
   COMMAND "${CMAKE_COMMAND}" "-Darchive=${MTB_FFMPEG_ARCHIVE}"
           "-Dcache=${CMAKE_CURRENT_BINARY_DIR}/codec-cache"

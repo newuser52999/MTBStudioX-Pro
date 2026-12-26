@@ -8,7 +8,7 @@ import zipfile
 CASES = (('1080p', 'Full HD', 1920, 1080, 216), ('1440p', 'QHD', 2560, 1440, 216),
          ('4k', '4K UHD', 3840, 2160, 216), ('8k', '8K UHD', 7680, 4320, 24))
 ENCODERS = {'h264_amf': 'AMD AMF', 'libx264': 'CPU (libx264)',
-            'h264_nvenc': 'NVIDIA NVENC', 'h264_qsv': 'Intel Quick Sync'}
+            'h264_qsv': 'Intel Quick Sync'}
 SOFTWARE = re.compile('llvmpipe|softpipe|swrast|software|swiftshader|basic render|warp|'
                       'gdi generic|virtualbox|vmware|virgl', re.I)
 

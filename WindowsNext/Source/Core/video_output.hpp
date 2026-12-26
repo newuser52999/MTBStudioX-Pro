@@ -33,7 +33,7 @@ inline std::wstring encoder_name(Codec codec,Encoder encoder){
  const wchar_t* suffix[]={L"",L"_amf",L"_nvenc",L"_qsv"};
  auto i=static_cast<unsigned>(codec),j=static_cast<unsigned>(encoder);
  if(i>2||j>3)throw std::invalid_argument("encoder");
- return j?std::wstring(prefix[i])+suffix[j]:std::wstring(software[i]);
+ if(encoder==Encoder::Nvidia)return software[i]; // Legacy saved choice: safe CPU fallback.\n return j?std::wstring(prefix[i])+suffix[j]:std::wstring(software[i]);
 }
 // Convert the selected first image into an image2 pattern. Escape literal percent signs.
 inline bool sequence(Settings& s,const std::wstring& file){
@@ -50,6 +50,7 @@ inline bool sequence(Settings& s,const std::wstring& file){
  return true;
 }
 inline Args encode(Settings s,const std::wstring& out){
+ // Older settings may still contain the removed NVIDIA enum value. Fall back locally.\n if(s.encoder==Encoder::Nvidia)s.encoder=Encoder::CPU;
  if(s.youtube){s.fps=60;s.codec=Codec::H264;s.hdr=false;}
  const bool live=s.source==Source::Preview;
  if(!valid_rate(s.fps)||out.empty()||(!live&&s.input.empty())||

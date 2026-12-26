@@ -85,7 +85,12 @@ int main(int argc,char** argv){
  assert(value(yt,L"-c:a")==L"aac"&&value(yt,L"-movflags")==L"+faststart");
  assert(encoder_name(Codec::HEVC,Encoder::AMD)==L"hevc_amf");
  assert(encoder_name(Codec::AV1,Encoder::Intel)==L"av1_qsv");
- assert(encoder_name(Codec::H264,Encoder::Nvidia)==L"h264_nvenc");
+ assert(encoder_name(Codec::H264,Encoder::Nvidia)==L"libx264");
+ // Legacy persisted NVIDIA selection must transparently become CPU software.
+ auto legacy_nvidia=s;legacy_nvidia.encoder=Encoder::Nvidia;legacy_nvidia.youtube=false;
+ const auto legacy_args=encode(legacy_nvidia,L"legacy.mp4");
+ assert(value(legacy_args,L"-c:v")==L"libx264");
+ assert(value(legacy_args,L"-preset")==L"fast"&&value(legacy_args,L"-crf")==L"18");
  auto av1=s;av1.youtube=false;
  const auto av1_args=encode(av1,L"out.mp4");
  assert(value(av1_args,L"-c:v")==L"libaom-av1"&&value(av1_args,L"-cpu-used")==L"8");

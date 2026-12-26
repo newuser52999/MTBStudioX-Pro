@@ -61,7 +61,6 @@ internal sealed class Check {
     }
     public static string Encoder(string codec) {
         switch(codec) {
-            case "h264_nvenc":return "NVIDIA NVENC";
             case "h264_qsv":return "Intel Quick Sync";
             case "h264_amf":return "AMD AMF";
             case "libx264":return "CPU (libx264)";
