@@ -1,6 +1,6 @@
 # MTB Native Data Engine
 
-In Local AI, choose **Import data** and open a UTF-8 JSONL file. Review the entire batch, choose the studio or shared scope, then choose **Import all** or **Cancel**. A connected panel refreshes its references immediately. **Export data** lists direct IDs. Select one, review its contents and use **Save copy** with a new .jsonl filename. Both actions work offline without a model. Type search terms beside Find to rank local references. Clear the field and press Find to restore the list. No remote storage, credentials or sync are involved.
+In Local AI, choose **Import data** and open a UTF-8 JSONL file. Review the entire batch, choose the studio or shared scope, then choose **Import all** or **Cancel**. A connected panel refreshes its references immediately. **Export data** lists direct IDs. Select one, review its contents and use **Save copy** with a new .jsonl filename. Both actions work offline without a model. Type search terms beside Find to rank local references. Clear the field and press Find to restart at the first page. No remote storage, credentials or sync are involved.
 
 ## Command line
 
@@ -12,7 +12,7 @@ cmake --build out/direct --config Release
 ctest --test-dir out/direct -C Release --output-on-failure
 ~~~
 
-The executable reads and writes the Local AI knowledge.mtbknowledge file. It does not require MCP, Python, a provider or a network. Close other writers and back up the AI folder before importing. Select the AI folder opened by the Local AI panel. For a first test use a disposable folder.
+The executable and Local AI share mtb-knowledge-v2.sqlite. It does not require MCP, Python, a provider or a network. Close other writers and back up the AI folder before importing. Select the AI folder opened by the Local AI panel. For a first test use a disposable folder.
 
 ~~~sh
 mtb_direct_data import demo-ai shared WindowsNext/Tools/DirectData/example.jsonl
@@ -24,14 +24,14 @@ Review the batch and confirm with y. Reconnect Local AI to refresh its reference
 
 Use shared, game, asset3d, animation, movie or simulation. Follow example.jsonl exactly. Supported kinds are formula, algorithm, source-reference, benchmark, failure-lesson and design-decision. Use UTF-8 without BOM. Each batch holds at most 256 records or 4 MiB. Limits in UTF-8 bytes are 185 for ID, 512 for title, 2048 for source, 4096 each for summary and evidence, and 65536 combined for content, summary, evidence and four separators. One tag holds field lengths, leaving 63 user tags of 128 bytes each. Duplicate IDs across studios abort the batch. Recover damaged primary stores before importing. The OS releases the writer lock when the process exits. Its .mtb-native-writer file can remain. Older .direct-import.lock directories still block imports. Check for active writers before clearing a stale legacy lock.
 
-## Offline storage
+## Incremental knowledge storage
 
-The checked 32 MiB knowledge.mtbknowledge snapshot and its backup remain authoritative for AI recall. A successful import still rewrites that compatibility snapshot. The separate mtb-native-v1.sqlite index commits changed direct records using a rollback journal. It updates on import and reconciles on search and export. Existing verified references and experiment history are excluded. No entries are promoted to verified knowledge.
+The first approved import migrates the existing checked knowledge.mtbknowledge snapshot into a staging database. The original snapshot, its .bak file, the v1 cache and learning.mtblearn are left alone. The migration retains IDs, studio, tags, source, timestamps, verification and confidence. If the legacy primary is unreadable, imports stop until it is recovered. Opening a legacy collection for export uses a temporary in-memory database.
 
-Content is stored once per distinct byte sequence in the index. Metadata retains studio, source, tags and ID. The engine compares raw bytes, independent LZ4 blocks and Zstandard frames with raw or run-length blocks, and keeps the smallest encoding. The internal decoder only accepts this subset. FNV checksums detect accidental corruption. They do not authenticate data.
+After a successful migration, **mtb-knowledge-v2.sqlite is the authoritative store**. Do not delete it to rebuild an index. Back up the entire AI directory with the application and writers closed. The old snapshot does not contain subsequent imports. Keep old versions from writing into the same directory.
 
-Reads try the session cache, then the indexed object, then the checked snapshot. The hot cache grows on reuse and shrinks on sustained misses between 256 KiB and 2 MiB of JSON. SQLite manages local disk pages with a 2 MiB cache target and a requested 16 MiB mapping window where supported. The original snapshot still loads into memory. Only selected indexed bodies are decoded on demand. The index adds disk usage and stores private reference material. Keep it in the local AI directory.
+Each approved batch appends its objects, references, postings and count in one transaction. An ID conflict rejects the entire batch. No 32 MiB or 8,192-entry aggregate limit applies to this database. Disk space, SQLite limits, per-record validation and the existing batch limits still apply. The episodic learning file uses its original format and limits.
 
-Find uses up to 16 normalized English terms, weights IDs and titles above body matches, indexes up to 512 distinct terms per reference and returns up to 100 IDs. The panel browses all studios. CLI searches include shared entries and the chosen studio. Model recall continues to use the existing studio-aware BM25 path.
+The database stores each distinct knowledge body once plus a recovery copy per object. This can recover an individual damaged payload, not a destroyed database. Checksums detect accidental damage. SQLite provides rollback journaling. The RAM cache adapts within a 256 KiB to 2 MiB target and SQLite requests a 16 MiB mapping window. Only selected records are decoded.
 
-MSVC links Windows system SQLite. Other desktop builds need an installed SQLite library. If the index is unavailable, ID export remains available from the knowledge file. To rebuild a damaged index, close all writers and move the index and any companion journal aside together. Reopen Export data. Preserve the knowledge file and its backup.
+The panel shows 100 IDs at a time. Next continues from the last ID. Clear the search box and press Find to restart. Find searches across pages and returns up to 100 ranked matches. Local AI applies studio and verification filters and reranks a bounded candidate set using BM25. MSVC links Windows SQLite. Other desktop builds need a local SQLite library.

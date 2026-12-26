@@ -32,23 +32,18 @@ try {
         return 0;
     }
     if(command=="search"){
-        dd::Store db;
-        if(!db.load_from_file(directory/"knowledge.mtbknowledge"))return 4;
-        mtb::ai::native_data::Engine engine(directory,db);
-        if(!engine.indexed())return 8;
-        for(const auto& id:engine.search(file.u8string(),key)){
+        auto engine=mtb::ai::native_data::Engine::browse(directory);
+        for(const auto& id:engine->search(file.u8string(),key)){
             std::string json;
-            if(!engine.get(id,json))return 4;
+            if(!engine->get(id,json))return 4;
             std::cout<<json<<"\n";
         }
         return 0;
     }
     if(command=="export") {
-        dd::Store db;
         std::string json;
-        if(!db.load_from_file(directory/"knowledge.mtbknowledge") ) return 4;
-        mtb::ai::native_data::Engine engine(directory,db);
-        if(!engine.get(key,json))return 4;
+        auto engine=mtb::ai::native_data::Engine::browse(directory);
+        if(!engine->get(key,json))return 4;
         json+='\n';
 #ifdef _WIN32
         FILE* out=nullptr;

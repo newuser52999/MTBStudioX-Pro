@@ -23,6 +23,8 @@ if(BUILD_TESTING)
   add_executable(ai_direct_data_test test.cpp)
   mtb_direct_settings(ai_direct_data_test)
   add_test(NAME ai_direct_data_test COMMAND ai_direct_data_test)
+  add_test(NAME ai_direct_incremental_test COMMAND ai_direct_data_test --scale)
+  set_tests_properties(ai_direct_incremental_test PROPERTIES TIMEOUT 240)
 endif()
 if(BUILD_TESTING)
   add_test(NAME ai_direct_cli_test COMMAND "${CMAKE_COMMAND}"

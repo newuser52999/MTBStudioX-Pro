@@ -303,7 +303,7 @@ static void exercise_native(const fs::path& dir){
  fs::create_directories(dir);
  const auto cwd=fs::current_path();
  const auto input=dir/L"import \u03c0.jsonl",output=dir/L"export \u03c0.jsonl";
- const auto store=dir/"AI"/"knowledge.mtbknowledge";
+ const auto store=dir/"AI"/ai::native_data::filename;
  std::ofstream(input)<<R"({"schema":"mtb.knowledge.1","kind":"formula","id":"native","title":"Dialog fixture","source_ref":"fixture","summary":"Timing","content":"Tick","evidence_ref":"","tags":[]})"<<"\n";
  Host host(dir,{});
  NativePicker::choose(host,Panel::ImportData,{});
@@ -315,11 +315,11 @@ static void exercise_native(const fs::path& dir){
  NativePicker::choose(host,Panel::DataSave,{});
  check(host.enabled(Panel::DataSave)&&!fs::exists(output),"Save As cancel lost review");
  NativePicker::choose(host,Panel::DataSave,output);
- ai::direct::Store db;
+ ai::direct::Store db(std::make_shared<ai::native_data::Engine>(store));
  std::string expected,actual;
  std::ifstream file(output);
  std::getline(file,actual);
- check(db.load_from_file(store)&&ai::direct::export_one(db,"native",expected)&&expected==actual,
+ check(ai::direct::export_one(db,"native",expected)&&expected==actual,
        "native Save As round trip");
  check(cwd==fs::current_path(),"native dialog changed working directory");
  std::cout<<"PASS native Open and Save As, cancellation and Unicode paths\n";
@@ -327,7 +327,7 @@ static void exercise_native(const fs::path& dir){
 
 static void exercise_data(const fs::path& dir,const ai::startup::Preferences& cfg){
  fs::create_directories(dir);
- const auto input=dir/"input.jsonl",output=dir/"copy.jsonl",store=dir/"AI"/"knowledge.mtbknowledge";
+ const auto input=dir/"input.jsonl",output=dir/"copy.jsonl",store=dir/"AI"/ai::native_data::filename;
  const std::string row=R"({"schema":"mtb.knowledge.1","kind":"formula","id":"clock","title":"Quartzclock","source_ref":"fixture","summary":"Timing","content":"Tick\n120","evidence_ref":"","tags":["clock"]})";
  unsigned calls=0;
  Host host(dir,[&](const ai::LocalHttpRequest&){
@@ -346,16 +346,16 @@ static void exercise_data(const fs::path& dir,const ai::startup::Preferences& cf
  host.click(Panel::ImportData);
  std::ofstream(input)<<"{}\n";
  host.click(Panel::DataSave);
- ai::direct::Store db;
+ ai::direct::Store db(std::make_shared<ai::native_data::Engine>(store));
  ai::direct::Entry entry;
- check(db.load_from_file(store)&&db.copy_by_id("direct:clock",entry)&&!entry.verified&&
+ check(db.copy_by_id("direct:clock",entry)&&!entry.verified&&
        entry.domain=="shared"&&entry.confidence==0,"offline reviewed snapshot");
  std::ofstream(input)<<row<<"\n";
  host.click(Panel::ImportData);
  host.click(Panel::DataSave);
  check(host.read(Panel::Status).find(L"Import failed")==0,"duplicate accepted");
  host.click(Panel::ExportData);
- check(IsWindowVisible(host.field(Panel::DataFind))&&fs::exists(dir/"AI"/"mtb-native-v1.sqlite"),"native index missing");
+ check(IsWindowVisible(host.field(Panel::DataFind))&&fs::exists(store),"native index missing");
  SetDlgItemTextW(host.window,Panel::DataQuery,L"absentterm");
  host.click(Panel::DataFind);
  check(!host.enabled(Panel::DataSave),"empty search exported a previous selection");

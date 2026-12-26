@@ -72,3 +72,18 @@ endif()
 # The Windows smoke job builds a fixed list including ai_startup_test
 # before running every registered test, including the CLI round trip.
 add_dependencies(ai_startup_test mtb_direct_data ai_direct_data_test)
+
+# Startup can now open the paged native store. MSVC links the Windows SDK library.
+if(NOT WIN32 OR MINGW)
+  if(MINGW)
+    set(MTB_STARTUP_SQLITE winsqlite3)
+  else()
+    find_library(MTB_STARTUP_SQLITE NAMES sqlite3 libsqlite3.so.0 REQUIRED)
+  endif()
+  get_property(mtb_startup_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+  foreach(t IN LISTS mtb_startup_targets)
+    if(t MATCHES "^ai_.*_test$")
+      target_link_libraries(${t} PRIVATE "${MTB_STARTUP_SQLITE}")
+    endif()
+  endforeach()
+endif()

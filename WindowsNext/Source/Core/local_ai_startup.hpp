@@ -1,5 +1,6 @@
 #pragma once
 #include "local_llm_provider.hpp"
+#include "intelligence/mtb_native_data.hpp"
 #include "intelligence/verified_measurement.hpp"
 #include <array>
 #include <filesystem>
@@ -145,9 +146,24 @@ struct Connection {
   }
   std::shared_ptr<v2::EnhancedEpisodicMemoryStore> memory;
   lessons=load_store(directory/"learning.mtblearn",memory);
-  references=load_store(directory/"knowledge.mtbknowledge",knowledge);
+  knowledge.reset();
+  try{
+   const auto path=directory/native_data::filename;
+   if(std::filesystem::exists(path)){
+    auto db=std::make_shared<native_data::Engine>(path);
+    auto next=std::make_shared<v2::EnhancedKnowledgeBase>(db);
+    reference_count=next->size();
+    knowledge=std::move(next);
+    references=StoreStatus::Loaded;
+   }else{
+    references=load_store(directory/"knowledge.mtbknowledge",knowledge);
+    reference_count=knowledge?knowledge->size():0;
+   }
+  }catch(const std::exception&){
+   references=StoreStatus::Invalid;
+   reference_count=0;
+  }
   lesson_count=memory?memory->size():0;
-  reference_count=knowledge?knowledge->size():0;
   learning.attach(std::move(memory),knowledge);
   status=provider.probe_models().status;
  }
