@@ -26,15 +26,19 @@ MTBStudioX Pro runtime ("MTBStudioX Pro.exe") does not use Qt.
 No paid, online-only or non-commercial-only components are included. Voice
 generation uses the speech voices built into Windows.
 
-FFmpeg 9.1 Essentials for Windows x64 (Gyan Doshi builds)
+FFmpeg 9.1 for Windows x64 (MTBStudioX build)
   Copyright (c) the FFmpeg developers and contributors.
-  The editor invokes the unmodified ffmpeg.exe and ffprobe.exe as separate
-  programs. These tools are distributed under the GNU GPL version 3.
-  The licence and upstream readme are in media/. No FFmpeg library is
-  linked to the editor. See the following for sources and build options.
-  https://github.com/GyanD/codexffmpeg/releases/tag/9.1
-  https://github.com/FFmpeg/FFmpeg/tree/74e4393595cf2b5857f0da925c4e0dd74ea306e5
-  https://www.gyan.dev/ffmpeg/builds/#libraries
+  The editor invokes ffmpeg.exe and ffprobe.exe as separate programs. No
+  FFmpeg library is linked to the editor. The source is unmodified FFmpeg 9.1
+  (commit 74e4393595cf2b5857f0da925c4e0dd74ea306e5), built for CPU codecs,
+  AMD AMF and Intel Quick Sync, without NVIDIA or CUDA support. These tools
+  are distributed under the GNU GPL version 3. Statically included: x264 and
+  x265 (GPL version 2 or later), libaom (BSD 2-Clause and the AOM patent
+  licence), zlib, AMD AMF headers (MIT), Intel libvpl (MIT), and MinGW-w64/GCC
+  runtime libraries.
+  Licence texts are in media/LICENSE and media/licenses/. media/README.txt
+  lists exact source commits and build configuration. Anyone who passes these
+  programs on must also offer the corresponding source.
   Run media\ffmpeg.exe -buildconf for the exact build configuration.
 
 Character Studio human head and facial expressions
