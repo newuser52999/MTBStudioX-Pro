@@ -271,3 +271,13 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Timestep is constrained to (0, 0.05] seconds. Invalid mass/inertia/orientation, non-finite state and overflow reject the step without mutating state.
 - Regression tests cover contact cross-product signs, vertical force at a lever arm, general 3D wrench, linear acceleration/displacement, angular acceleration, quaternion normalisation, gravity, invalid timestep, zero inertia and degenerate quaternion.
 - The previous isolated contact-wrench harness initially failed due to an inverted expected torque-X sign; the expected sign was corrected and the isolated GCC C++17/C++20 harness passed. The newly added combined repository tests for contact wrench and 6-DOF integration have not yet been run under the complete suite or MSVC.
+
+## Chassis rigid-body upgrade — 2026-12-26
+
+- Upgraded `integrate_chassis_rigid_body` from a world-diagonal angular approximation to diagonal BODY-frame inertia with body-frame angular velocity.
+- World-space contact torque is rotated into body coordinates using the normalized orientation quaternion.
+- Angular acceleration includes the gyroscopic term `omega x (I * omega)`; updated body angular velocity is rotated back to world space for quaternion integration.
+- Quaternion is normalized after every accepted step. State update remains transactional with finite/range checks and dt in (0, 0.05].
+- Products of inertia and a full non-diagonal inertia tensor are still not represented. This is a reduced rigid-body reference, not a production constraint solver.
+- Added tests for gyroscopic coupling under nonzero body angular velocity and world-to-body torque transformation with a 90-degree chassis yaw.
+- Strict isolated GCC C++17/C++20 tests for contact wrench and the earlier reduced chassis step passed; the latest body-frame/gyroscopic upgrade and combined suite have not yet been run end-to-end. MSVC and physical AMD validation remain outstanding.
