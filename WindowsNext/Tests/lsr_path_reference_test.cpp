@@ -150,5 +150,17 @@ int main(){
   if(intersect({{0,2*radius,0},{radius,0,0}},extreme,0,4,h))return 56;
   if(intersect({{0,0,0},{radius,0,0}},extreme,0,0.5,h))return 57;
  }
+ // A finite ray parameter cannot authorize an infinite world hit point.
+ // Reject an unrepresentable point without changing the caller's Hit.
+ for(double sign: {-1.0,1.0}){
+  for(int e=1018;e<=1023;++e){
+   const double radius=std::ldexp(1.0,e);
+   const Sphere edge{{sign*maximum,0,0},radius,{}};
+   h={42,{1,2,3},{4,5,6},{{7,8,9},{10,11,12}}};
+   if(intersect({edge.center,{sign,0,0}},edge,0,maximum,h))return 58;
+   if(h.t!=42||h.point.x!=1||h.point.y!=2||h.point.z!=3||h.normal.x!=4||h.normal.y!=5||h.normal.z!=6||h.material.albedo.x!=7||h.material.albedo.y!=8||h.material.albedo.z!=9||h.material.emission.x!=10||h.material.emission.y!=11||h.material.emission.z!=12)return 59;
+   if(!intersect({edge.center,{-sign,0,0}},edge,0,maximum,h)||h.t!=radius||h.point.x!=sign*(maximum-radius)||h.normal.x!=-sign)return 60;
+  }
+ }
  return 0;
 }

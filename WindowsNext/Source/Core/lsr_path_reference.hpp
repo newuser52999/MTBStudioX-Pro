@@ -106,7 +106,11 @@ inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double f
  double t=valid(t0)?t0:t1;
  if(!valid(t))return false;
  // Avoid rounding the product before cancellation against a distant origin.
- hit.t=t;hit.point={std::fma(ray.direction.x,t,ray.origin.x),std::fma(ray.direction.y,t,ray.origin.y),std::fma(ray.direction.z,t,ray.origin.z)};
+ const Vec3 point{std::fma(ray.direction.x,t,ray.origin.x),std::fma(ray.direction.y,t,ray.origin.y),std::fma(ray.direction.z,t,ray.origin.z)};
+ // An otherwise valid parameter can place the hit outside binary64 world
+ // coordinates. Reject it before mutating the caller's output.
+ if(!std::isfinite(point.x)||!std::isfinite(point.y)||!std::isfinite(point.z))return false;
+ hit.t=t;hit.point=point;
  // Recover the radial vector before world-coordinate rounding. Only use the
  // local calculation when origin-center was exact (FastTwoSum residual zero).
  const auto exact_difference=[](double origin,double center,double offset){
