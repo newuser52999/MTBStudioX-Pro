@@ -3,6 +3,21 @@
 #include <cstddef>
 #include <cstdint>
 namespace mtbx::procgen {
+namespace {
+// Form the bounded ratio first: multiplying by the index can overflow.
+double axis_position(double extent, std::uint32_t i, std::uint32_t samples) noexcept {
+ return extent*(static_cast<double>(i)/static_cast<double>(samples-1U));
+}
+bool axis_is_distinct(double extent, std::uint32_t samples) noexcept {
+ double prev=0.0;
+ for(std::uint32_t i=1;i<samples;++i) {
+  const double pos=axis_position(extent,i,samples);
+  if(!std::isfinite(pos)||pos<=prev) return false;
+  prev=pos;
+ }
+ return true;
+}
+} // namespace
 MeshResult build_terrain_mesh(const Terrain& t) {
  MeshResult out{};
  if(t.samples_x<2U||t.samples_z<2U) {
@@ -25,6 +40,11 @@ MeshResult build_terrain_mesh(const Terrain& t) {
    out.status={Error::InvalidNumber,"terrain contains non-finite height or normal"}; return out;
   }
  }
+ // A positive extent can still round adjacent grid coordinates to the same value.
+ // Reject before allocating output so the caller never gets collapsed cells.
+ if(!axis_is_distinct(t.size_x,t.samples_x)||!axis_is_distinct(t.size_z,t.samples_z)) {
+  out.status={Error::InvalidNumber,"terrain grid coordinates are not distinct"}; return out;
+ }
  const auto vertex_count=static_cast<std::uint32_t>(count);
  const std::uint64_t quad_count=static_cast<std::uint64_t>(t.samples_x-1U)*(t.samples_z-1U);
  if(quad_count>static_cast<std::uint64_t>(UINT32_MAX)/6ULL) {
@@ -37,8 +57,8 @@ MeshResult build_terrain_mesh(const Terrain& t) {
  for(std::uint32_t z=0;z<t.samples_z;++z) {
   for(std::uint32_t x=0;x<t.samples_x;++x) {
    const auto i=static_cast<std::size_t>(z)*t.samples_x+x;
-   const double px=t.size_x*static_cast<double>(x)/static_cast<double>(t.samples_x-1U);
-   const double pz=t.size_z*static_cast<double>(z)/static_cast<double>(t.samples_z-1U);
+   const double px=axis_position(t.size_x,x,t.samples_x);
+   const double pz=axis_position(t.size_z,z,t.samples_z);
    out.mesh.vertices.push_back({{px,t.heights[i],pz},t.normals[i],
     static_cast<double>(x)/static_cast<double>(t.samples_x-1U),
     static_cast<double>(z)/static_cast<double>(t.samples_z-1U)});
