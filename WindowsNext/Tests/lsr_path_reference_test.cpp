@@ -51,5 +51,26 @@ int main(){
    if(std::abs(static_cast<long double>(h.t)-expected)>1e-13L*(1+std::abs(expected)))return 22;
   }
  }
+ // Normalization must preserve direction even when squaring over/underflows.
+ const double inv_sqrt14=1/std::sqrt(14.0);
+ const auto direction_ok=[&](Vec3 v){
+  return std::abs(v.x-inv_sqrt14)<1e-15&&std::abs(v.y+2*inv_sqrt14)<1e-15&&std::abs(v.z-3*inv_sqrt14)<1e-15;
+ };
+ for(int e=-1074;e<=1021;++e){
+  const double k=std::ldexp(1.0,e);
+  if(!direction_ok(unit({k,-2*k,3*k})))return 23;
+ }
+ const double maximum=std::numeric_limits<double>::max();
+ const auto diagonal=unit({maximum,maximum,maximum});
+ if(std::abs(dot(diagonal,diagonal)-1)>1e-15||std::abs(diagonal.x-1/std::sqrt(3.0))>1e-15)return 24;
+ for(const Vec3 invalid: {Vec3{},Vec3{nan,1,2},Vec3{1,std::numeric_limits<double>::infinity(),2}}){
+  const auto fallback=unit(invalid);
+  if(fallback.x!=0||fallback.y!=0||fallback.z!=1)return 25;
+ }
+ Rng extreme_rng(23);
+ for(unsigned i=0;i<1000;++i){
+  const auto sample=cosine_hemisphere({maximum,0,0},extreme_rng);
+  if(!(sample.x>=0)||std::abs(dot(sample,sample)-1)>1e-14)return 26;
+ }
  return 0;
 }

@@ -16,7 +16,15 @@ struct Vec3 {
 };
 inline double dot(Vec3 a,Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 inline Vec3 cross(Vec3 a,Vec3 b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
-inline Vec3 unit(Vec3 v){double n=std::sqrt(dot(v,v));return n>0?v/n:Vec3{0,0,1};}
+inline Vec3 unit(Vec3 v){
+ // Scale before squaring, including subnormal inputs and vectors whose
+ // Euclidean length is larger than the largest representable double.
+ if(!std::isfinite(v.x)||!std::isfinite(v.y)||!std::isfinite(v.z))return {0,0,1};
+ const double scale=(std::max)({std::abs(v.x),std::abs(v.y),std::abs(v.z)});
+ if(!(scale>0))return {0,0,1};
+ const Vec3 scaled=v/scale;
+ return scaled/std::sqrt(dot(scaled,scaled));
+}
 struct Ray{Vec3 origin,direction;};
 struct Material{Vec3 albedo{0.8,0.8,0.8};Vec3 emission{};};
 struct Sphere{Vec3 center;double radius=1;Material material;};
