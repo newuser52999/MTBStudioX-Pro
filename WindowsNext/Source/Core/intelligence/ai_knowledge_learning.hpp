@@ -12,6 +12,7 @@
 #include <iomanip>
 #include <limits>
 #include <mutex>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -227,7 +228,16 @@ struct KnowledgeMatch {
   std::string match_explanation;
 };
 
+// Paged readers serve immutable references. A snapshot save must never truncate them.
+struct KnowledgeReader {
+  virtual ~KnowledgeReader()=default;
+  virtual std::size_t count()=0;
+  virtual bool lookup(std::string_view,KnowledgeEntry&)=0;
+  virtual std::vector<KnowledgeMatch> recall(std::string_view,StudioDomain,bool,std::size_t,bool)=0;
+};
+
 class EnhancedKnowledgeBase final {
+  std::shared_ptr<KnowledgeReader> reader_;
   mutable std::mutex mutex_;
   std::vector<KnowledgeEntry> entries_;
   static constexpr std::size_t kMaxEntries = 8192;
@@ -245,8 +255,25 @@ class EnhancedKnowledgeBase final {
     return true;
   }
 public:
+  EnhancedKnowledgeBase()=default;
+  explicit EnhancedKnowledgeBase(std::shared_ptr<KnowledgeReader> reader):reader_(std::move(reader)){}
+  static bool accepts(const KnowledgeEntry& e){return valid(e);}
+  template<class Visitor> void visit_snapshot(Visitor visit) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for(const auto& e:entries_)visit(e);
+  }
+
+  bool copy_by_id(std::string_view id, KnowledgeEntry& result) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(reader_)return reader_->lookup(id,result);
+    for (const auto& entry : entries_) {
+      if (entry.id == id) { result = entry; return true; }
+    }
+    return false;
+  }
+
   bool upsert(const KnowledgeEntry& e) {
-    if (!valid(e)) return false;
+    if (reader_||!valid(e)) return false;
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto& current : entries_) {
       if (current.id != e.id) continue;
@@ -278,7 +305,7 @@ public:
 
   std::size_t size() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return entries_.size();
+    return reader_?reader_->count():entries_.size();
   }
 
   void seed_defaults() {
@@ -296,6 +323,7 @@ public:
       std::string_view query, StudioDomain target, bool strict_domain,
       std::size_t limit, bool verified_only) const {
     if (limit == 0) return {};
+    if(reader_)return reader_->recall(query,target,strict_domain,limit,verified_only);
     const auto q = learning_detail::unique_terms(query);
     if (q.empty()) return {};
     std::lock_guard<std::mutex> lock(mutex_);
@@ -373,6 +401,7 @@ public:
 
   bool save_to_file(const std::filesystem::path& path) const {
     std::lock_guard<std::mutex> lock(mutex_);
+    if(reader_)return false;
     std::ostringstream payload;
     payload << entries_.size() << '\n';
     for (const auto& e : entries_) {
@@ -392,7 +421,7 @@ public:
   bool load_from_file(const std::filesystem::path& path,
                       std::uintmax_t max_bytes = learning_detail::kMaxStoreBytes) {
     std::string payload;
-    if (!learning_detail::read_checked(path, "MTBKNOWLEDGE", payload, max_bytes)) return false;
+    if (reader_||!learning_detail::read_checked(path, "MTBKNOWLEDGE", payload, max_bytes)) return false;
     std::istringstream in(payload);
     std::size_t count = 0;
     if (!(in >> count) || count > kMaxEntries) return false;

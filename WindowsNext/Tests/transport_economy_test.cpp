@@ -1,5 +1,6 @@
 #include "../Source/Core/transport_economy.hpp"
-#include <cmath>\n#include <limits>
+#include <cmath>
+#include <limits>
 int main(){
  using namespace mtb::transport;
  CityEconomy economy;

@@ -43,8 +43,8 @@ inline Measurement stream(const Shape& shape, const Bytes& source, const Bytes& 
                 const auto x=unsigned(sx), next_x=std::min(x+1,w-1);
                 const double fx=sx-x;
                 for(unsigned c=0;c<4;++c) {
-                    auto sample=[&](unsigned row) {
-                        const auto offset=row*w*4u+c;
+                    auto sample=[&,width=w](unsigned row) {
+                        const auto offset=row*width*4u+c;
                         return source[offset+4*x]*(1-fx)+source[offset+4*next_x]*fx;
                     };
                     buffer[4*(line*dw+col)+c]=static_cast<std::uint8_t>(

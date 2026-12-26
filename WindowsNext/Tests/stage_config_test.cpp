@@ -1,3 +1,7 @@
+#ifdef _WIN32
+#include "../Source/Core/config_utf8.hpp"
+#include "../Source/Core/fighting_roster_config.hpp"
+#endif
 #include "../Source/Core/stage_config.hpp"
 #include "../Source/Core/hybrid_project_session.hpp"
 #include <sstream>
@@ -11,6 +15,27 @@ int main(){
  auto root=fs::temp_directory_path()/("mtb_stage_config_"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
  if(!fs::create_directory(root))return 4;
  struct Cleanup{fs::path p;~Cleanup(){std::error_code ec;fs::remove_all(p,ec);}} cleanup{root};
+#ifdef _WIN32
+ const auto config_file=root/L"stage-\u03a9.cfg";
+ StageConfig original,roundtrip;
+ original.layers[0].path=L"\u8def\u5f84\\\U0001F3AE.png";
+ if(!mtb::config_utf8::write(config_file,save_config,original)||
+    !mtb::config_utf8::read(config_file,load_config,roundtrip)||
+    roundtrip.layers[0].path!=original.layers[0].path)return 101;
+ StageConfig invalid=original;
+ invalid.layers[0].path.assign(1,static_cast<wchar_t>(0xd800));
+ if(mtb::config_utf8::write(config_file,save_config,invalid)||
+    !mtb::config_utf8::read(config_file,load_config,roundtrip)||
+    roundtrip.layers[0].path!=original.layers[0].path)return 102;
+ mtb::fighting::RosterConfig roster{},restored{};
+ roster[0][0].path=original.layers[0].path;
+ if(!mtb::config_utf8::write(config_file,mtb::fighting::save_roster,roster)||
+    !mtb::config_utf8::read(config_file,mtb::fighting::load_roster,restored)||
+    restored[0][0].path!=roster[0][0].path)return 103;
+ {std::ofstream bad_bytes(config_file,std::ios::binary);bad_bytes<<"\xc0\xaf";}
+ if(mtb::config_utf8::read(config_file,load_config,roundtrip)||
+    roundtrip.layers[0].path!=original.layers[0].path)return 104;
+#endif
  auto sky=root/"sky.png";{std::ofstream out(sky);out<<"sky";}
  StageConfig stage;stage.layers[0].path=sky.wstring();
  mtb::sim_make::AssetCatalog catalog;

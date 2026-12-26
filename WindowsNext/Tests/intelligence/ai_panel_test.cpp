@@ -15,8 +15,8 @@ struct Host {
  mtb::hybrid::HybridEngine engine;
  Panel panel;
  HWND owner=nullptr,window=nullptr;
- Host(const fs::path& directory,ai::LocalHttpExchangeFn exchange)
-  :panel(engine,std::move(exchange)){
+ Host(const fs::path& directory,ai::LocalHttpExchangeFn exchange,Panel::DataPicker picker={})
+  :panel(engine,std::move(exchange),std::move(picker)){
   mtb::sim_make::ProjectSetup setup;
   setup.project_name="Local AI test";
   check(engine.create_project(setup),"project startup");
@@ -38,6 +38,16 @@ struct Host {
  void click(int id)const{
   check(enabled(id),"button disabled");
   SendMessageW(field(id),BM_CLICK,0,0);
+  const auto started=GetTickCount64();
+  while(panel.data_pending()){
+   check(GetTickCount64()-started<30000,"streaming operation timed out");
+   MSG msg{};
+   while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+    TranslateMessage(&msg);
+    DispatchMessageW(&msg);
+   }
+   Sleep(2);
+  }
  }
  std::wstring read(int id)const{
   wchar_t text[4096]{};
@@ -224,6 +234,221 @@ static void exercise_learning(const fs::path& dir,const ai::startup::Preferences
  std::cout<<"PASS auto-learning UI, cached restart, failure routing and project consent\n";
 }
 
+// Exercise the actual common dialogs in our own UI thread. No simulated global input.
+struct NativePicker {
+ HWND panel;
+ const fs::path& file;
+ const wchar_t* caption;
+ ULONGLONG start=GetTickCount64();
+ bool seen=false,sent=false,timed_out=false,entered=false;
+ static inline thread_local NativePicker* active=nullptr;
+ static BOOL CALLBACK find_edit(HWND child,LPARAM result){
+  wchar_t kind[32]{};
+  GetClassNameW(child,kind,32);
+  if(lstrcmpiW(kind,L"Edit")!=0||!IsWindowVisible(child))return TRUE;
+  // The Save As shell can give its editable combo a different resource ID.
+  wchar_t parent[32]{};
+  GetClassNameW(GetParent(child),parent,32);
+  if(lstrcmpiW(parent,L"ComboBox")==0||GetFocus()==child){
+   *reinterpret_cast<HWND*>(result)=child;
+   return FALSE;
+  }
+  for(HWND w=child;w&&w!=GetAncestor(child,GA_ROOT);w=GetParent(w)){
+   if(GetDlgCtrlID(w)==0x47c||GetDlgCtrlID(w)==0x480){
+    *reinterpret_cast<HWND*>(result)=child;
+    return FALSE;
+   }
+  }
+  return TRUE;
+ }
+ static void CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
+  auto* p=active;
+  if(!p)return;
+  const auto dialog=GetActiveWindow();
+  if(!dialog||dialog==p->panel||GetWindow(dialog,GW_OWNER)!=p->panel)return;
+  wchar_t title[128]{},kind[32]{};
+  GetWindowTextW(dialog,title,128);
+  GetClassNameW(dialog,kind,32);
+  if(lstrcmpW(kind,L"#32770")!=0)return;
+  if(GetTickCount64()-p->start>8000){
+   p->timed_out=true;
+   PostMessageW(dialog,WM_COMMAND,IDCANCEL,0);
+   return;
+  }
+  if(lstrcmpW(title,p->caption)!=0||p->sent||!IsWindowVisible(dialog))return;
+  if(!p->seen){p->seen=true;return;}
+  if(!p->file.empty()&&!p->entered){
+   HWND edit=nullptr;
+   EnumChildWindows(dialog,find_edit,reinterpret_cast<LPARAM>(&edit));
+   if(!edit)return;
+   SetFocus(edit);
+   p->entered=SetWindowTextW(edit,p->file.c_str())!=FALSE;
+   return;
+  }
+  const auto button=GetDlgItem(dialog,p->file.empty()?IDCANCEL:IDOK);
+  if(!button||!IsWindowEnabled(button))return;
+  p->sent=true;
+  PostMessageW(button,BM_CLICK,0,0);
+ }
+ static void choose(Host& host,int button,const fs::path& path){
+  NativePicker picker{host.window,path,button==Panel::ImportData?
+    L"Review local JSONL references":L"Export to a new JSONL file"};
+  check(host.enabled(button),"native picker unavailable");
+  const auto timer=SetTimer(nullptr,0,180,&tick);
+  check(timer!=0,"native picker timer");
+  std::cout<<(path.empty()?"Cancel ":"Accept ")<<(button==Panel::ImportData?"Open":"Save As")<<std::endl;
+  active=&picker;
+  host.click(button);
+  active=nullptr;
+  KillTimer(nullptr,timer);
+  check(picker.seen,"native dialog title not found");
+  check(path.empty()||picker.entered,"native filename edit unavailable");
+  check(picker.sent,"native dialog button unavailable");
+  check(!picker.timed_out,
+        button==Panel::ImportData?"native Open did not respond":"native Save As did not respond");
+ }
+};
+
+static void exercise_native(const fs::path& dir){
+ fs::create_directories(dir);
+ const auto cwd=fs::current_path();
+ const auto input=dir/L"import \u03c0.jsonl",output=dir/L"export \u03c0.jsonl";
+ const auto store=dir/"AI"/ai::native_data::filename;
+ std::ofstream(input)<<R"({"schema":"mtb.knowledge.1","kind":"formula","id":"native","title":"Dialog fixture","source_ref":"fixture","summary":"Timing","content":"Tick","evidence_ref":"","tags":[]})"<<"\n";
+ Host host(dir,{});
+ NativePicker::choose(host,Panel::ImportData,{});
+ check(!fs::exists(store)&&!host.enabled(Panel::DataSave),"Open cancel changed store");
+ NativePicker::choose(host,Panel::ImportData,input);
+ check(host.read(Panel::DataPreview).find(L"Dialog fixture")!=std::wstring::npos,"native preview");
+ host.click(Panel::DataSave);
+ host.click(Panel::ExportData);
+ NativePicker::choose(host,Panel::DataSave,{});
+ check(host.enabled(Panel::DataSave)&&!fs::exists(output),"Save As cancel lost review");
+ NativePicker::choose(host,Panel::DataSave,output);
+ ai::direct::Store db(std::make_shared<ai::native_data::Engine>(store));
+ std::string expected,actual;
+ std::ifstream file(output);
+ std::getline(file,actual);
+ check(ai::direct::export_one(db,"native",expected)&&expected==actual,
+       "native Save As round trip");
+ check(cwd==fs::current_path(),"native dialog changed working directory");
+ std::cout<<"PASS native Open and Save As, cancellation and Unicode paths\n";
+}
+
+static void exercise_data(const fs::path& dir,const ai::startup::Preferences& cfg){
+ fs::create_directories(dir);
+ const auto input=dir/"input.jsonl",output=dir/"copy.jsonl",store=dir/"AI"/ai::native_data::filename;
+ const std::string row=R"({"schema":"mtb.knowledge.1","kind":"formula","id":"clock","title":"Quartzclock","source_ref":"fixture","summary":"Timing","content":"Tick\n120","evidence_ref":"","tags":["clock"]})";
+ unsigned calls=0;
+ Host host(dir,[&](const ai::LocalHttpRequest&){
+  ++calls;
+  return ai::LocalHttpResponse{200,R"({"data":[{"id":"fixture"}]})"};
+ },[&](bool save){return save?output:input;});
+ SetDlgItemTextW(host.window,Panel::Prompt,L"unsent");
+ std::ofstream(input)<<row<<"\n{}\n";
+ host.click(Panel::ImportData);
+ check(!host.enabled(Panel::DataSave)&&!fs::exists(store),"bad batch accepted");
+ std::ofstream(input)<<row<<"\n";
+ host.click(Panel::ImportData);
+ check(host.read(Panel::DataPreview).find(L"Quartzclock")!=std::wstring::npos,"review missing");
+ host.click(Panel::DataCancel);
+ check(!fs::exists(store),"cancel wrote references");
+ host.click(Panel::ImportData);
+ std::ofstream(input)<<"{}\n";
+ host.click(Panel::DataSave);
+ ai::direct::Store db(std::make_shared<ai::native_data::Engine>(store));
+ ai::direct::Entry entry;
+ check(db.copy_by_id("direct:clock",entry)&&!entry.verified&&
+       entry.domain=="shared"&&entry.confidence==0,"offline reviewed snapshot");
+ std::ofstream(input)<<row<<"\n";
+ host.click(Panel::ImportData);
+ host.click(Panel::DataSave);
+ check(host.read(Panel::Status).find(L"Import failed")==0,"duplicate accepted");
+ host.click(Panel::ExportData);
+ check(IsWindowVisible(host.field(Panel::DataFind))&&fs::exists(store),"native index missing");
+ SetDlgItemTextW(host.window,Panel::DataQuery,L"absentterm");
+ host.click(Panel::DataFind);
+ check(!host.enabled(Panel::DataSave),"empty search exported a previous selection");
+ SetDlgItemTextW(host.window,Panel::DataQuery,L"Quartzclock");
+ host.click(Panel::DataFind);
+ check(host.enabled(Panel::DataSave)&&host.read(Panel::DataPreview).find(L"Quartzclock")!=std::wstring::npos,
+       "native ranked panel lookup");
+ std::ofstream(output)<<"keep\n";
+ host.click(Panel::DataSave);
+ std::string line;
+ {std::ifstream file(output);std::getline(file,line);}
+ check(line=="keep","export overwrote a file");
+ fs::remove(output);
+ host.click(Panel::DataSave);
+ std::string expected;
+ {std::ifstream file(output);std::getline(file,line);}
+ check(ai::direct::export_one(db,"clock",expected)&&line==expected,"export mismatch");
+ check(!calls&&host.read(Panel::Prompt)==L"unsent","unexpected transport or prompt change");
+ SetDlgItemTextA(host.window,Panel::Server,cfg.endpoint.c_str());
+ SetDlgItemTextA(host.window,Panel::Model,cfg.model.c_str());
+ host.click(Panel::Connect);
+ host.wait();
+ auto second=row;
+ second.replace(second.find("clock"),5,"second");
+ second.replace(second.find("Quartzclock"),11,"Zircontimer");
+ std::ofstream(input)<<second<<"\n";
+ host.click(Panel::ImportData);
+ SendDlgItemMessageW(host.window,Panel::DataChoice,CB_SETCURSEL,1,0);
+ host.click(Panel::DataSave);
+ const auto hits=host.engine.ai_runtime().learning().recall("Zircontimer",ai::StudioDomain::Game,4);
+ check(calls==1&&!hits.references.empty()&&hits.references.front().entry.id=="direct:second"&&
+       hits.references.front().entry.domain=="game","live reference refresh");
+ {
+  std::ofstream stream(input,std::ios::binary);
+  ai::direct::Record item;
+  check(item.parse(row),"stream fixture");
+  item.fields["content"]=std::string(15000,'x');
+  for(int i=0;i<300;++i){
+   item.fields["id"]="page-"+std::to_string(i);
+   stream<<item.json()<<"\n";
+  }
+ }
+ check(fs::file_size(input)>4194304,"small streaming fixture");
+ SendMessageW(host.field(Panel::ImportData),BM_CLICK,0,0);
+ check(host.panel.data_pending()&&!host.enabled(Panel::DataSave),"expected background review");
+ host.click(Panel::DataCancel);
+ check(db.size()==2,"cancelled stream changed knowledge");
+ host.click(Panel::ImportData);
+ check(host.read(Panel::Status).find(L"1-8 of 300")!=std::wstring::npos,"first preview page");
+ host.click(Panel::DataNext);
+ check(host.read(Panel::Status).find(L"9-16 of 300")!=std::wstring::npos,"next preview page");
+ host.click(Panel::DataPrev);
+ check(host.read(Panel::Status).find(L"1-8 of 300")!=std::wstring::npos,"previous preview page");
+ std::ofstream(input)<<"{}\n";
+ host.click(Panel::DataSave);
+ check(db.size()==302&&db.copy_by_id("direct:page-299",entry)&&!entry.verified&&calls==1,
+       "large reviewed stream was not committed locally");
+ std::cout<<"PASS background import over 4 MiB, cancel, paging and reviewed snapshot\n";
+ {
+  ai::direct::Record item;
+  check(item.parse(row),"chunk fixture");
+  item.fields["id"]="large";
+  item.fields["content"]=std::string(1100000,'x')+" ultratail";
+  std::ofstream(input,std::ios::binary)<<item.json()<<"\n";
+  host.click(Panel::ImportData);
+  check(host.enabled(Panel::DataNext),"missing block pages");
+  host.click(Panel::DataNext);
+  check(host.read(Panel::DataPreview).find(L"Content block")!=std::wstring::npos,"missing block review");
+  host.click(Panel::DataSave);
+  check(db.size()==303,"chunk count changed reference count");
+  fs::remove(output);
+  host.click(Panel::ExportData);
+  SetDlgItemTextW(host.window,Panel::DataQuery,L"ultratail");
+  host.click(Panel::DataFind);
+  check(host.enabled(Panel::DataSave),"missing final block search result");
+  host.click(Panel::DataSave);
+  std::ifstream file(output,std::ios::binary);
+  check(std::getline(file,line)&&line==item.json()&&calls==1,"chunked panel export");
+ }
+ std::cout<<"PASS offline panel chunk review, final block search and export over 1 MiB\n";
+ std::cout<<"PASS Local AI direct JSONL review, cancellation, import, export and live refresh\n";
+}
+
 int main(int argc,char** argv){
  try{
   const bool live=argc==4&&std::string(argv[1])=="--live";
@@ -237,6 +462,8 @@ int main(int argc,char** argv){
    fs::path path;
    ~Cleanup(){std::error_code ec;fs::remove_all(path,ec);}
   } cleanup{dir};
+  if(!live)exercise_native(dir/"native");
+  if(!live)exercise_data(dir/"data",prefs);
   exercise(dir,prefs,live);
   if(!live)exercise_learning(dir/"automatic",prefs);
   std::cout<<(live?"Live model":"Injected transport")<<" GUI test passed\n";

@@ -1,0 +1,1 @@
+{"schema":"mtb.knowledge.1","id":"demo-tick-120","kind":"formula","title":"Fixed simulation tick","summary":"Convert rate to a time step","content":"dt = 1 / 120 seconds","source_ref":"example","evidence_ref":"","tags":["timing"]}

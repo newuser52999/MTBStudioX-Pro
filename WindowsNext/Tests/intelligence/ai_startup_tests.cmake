@@ -65,3 +65,25 @@ if(WIN32)
   target_compile_definitions(ai_radeon_uma_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 add_test(NAME ai_radeon_uma_test COMMAND ai_radeon_uma_test)
+
+if(NOT TARGET mtb_direct_data)
+  add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../Tools/DirectData" "${CMAKE_CURRENT_BINARY_DIR}/DirectData")
+endif()
+# The Windows smoke job builds a fixed list including ai_startup_test
+# before running every registered test, including the CLI round trip.
+add_dependencies(ai_startup_test mtb_direct_data ai_direct_data_test)
+
+# Startup can now open the paged native store. MSVC links the Windows SDK library.
+if(NOT WIN32 OR MINGW)
+  if(MINGW)
+    set(MTB_STARTUP_SQLITE winsqlite3)
+  else()
+    find_library(MTB_STARTUP_SQLITE NAMES sqlite3 libsqlite3.so.0 REQUIRED)
+  endif()
+  get_property(mtb_startup_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+  foreach(t IN LISTS mtb_startup_targets)
+    if(t MATCHES "^ai_.*_test$")
+      target_link_libraries(${t} PRIVATE "${MTB_STARTUP_SQLITE}")
+    endif()
+  endforeach()
+endif()

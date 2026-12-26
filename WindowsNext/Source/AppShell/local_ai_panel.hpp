@@ -3,6 +3,9 @@
 #include "../Core/managed_llama_server.hpp"
 #include "../Core/intelligence/automatic_learning.hpp"
 #include "../Core/intelligence/gpu_latency.hpp"
+#include "../Core/intelligence/direct_data.hpp"
+#include <cstdio>
+#include <functional>
 #include <commdlg.h>
 #include <chrono>
 #include <future>
@@ -21,8 +24,10 @@ public:
   Server=3101, Model, Remember, Connect, Disconnect, Folder,
   Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover, Managed, ModelFile, Browse,
   Learn, Retest, Learning, Findings, Report, QuestionLabel, AnswerLabel, SourcesLabel, ReportLabel,
-  Online, Apply, RenderStatus, GpuTests, GpuStatus
+  Online, Apply, RenderStatus, GpuTests, GpuStatus,
+  ImportData, ExportData, DataLabel, DataChoice, DataPreview, DataSave, DataCancel, DataQuery, DataFind, DataNext, DataPrev
  };
+ using DataPicker=std::function<std::filesystem::path(bool)>;
 private:
  hybrid::HybridEngine& engine_;
  ai::LocalHttpExchangeFn exchange_;
@@ -61,7 +66,19 @@ private:
  std::future<automatic::Result> studying_;
  std::shared_ptr<std::atomic<bool>> cancel_study_;
  std::wstring study_status_,findings_;
- bool busy()const{return opening_.valid()||answering_.valid()||listing_.valid()||studying_.valid();}
+ DataPicker pick_data_;
+ bool reviewing_=false;
+ static constexpr UINT_PTR DataTimer=52;
+ std::shared_ptr<ai::direct::Review> batch_;
+ long long first_row_=0;
+ std::shared_ptr<std::atomic<bool>> cancel_data_;
+ std::future<std::shared_ptr<ai::direct::Review>> staging_;
+ std::future<std::shared_ptr<ai::direct::Store>> saving_;
+ std::shared_ptr<ai::native_data::Engine> native_data_;
+ bool more_data_=false;
+ std::vector<std::string> data_ids_;
+ std::string selected_json_,selected_id_;
+ bool busy()const{return reviewing_||opening_.valid()||answering_.valid()||listing_.valid()||studying_.valid();}
  bool studying_allowed()const{
   return automatic_enabled_&&local_project()&&automatic::permitted(engine_.project().ai());
  }
@@ -156,15 +173,27 @@ private:
   if(!project_ok||findings_.empty())show_results_=false;
   set(Findings,show_results_?L"Chat":L"Results");
   for(int id:{QuestionLabel,Prompt,AnswerLabel,Ask,Answer,SourcesLabel,Sources})
-   ShowWindow(GetDlgItem(window_,id),show_results_?SW_HIDE:SW_SHOWNA);
+   ShowWindow(GetDlgItem(window_,id),show_results_||reviewing_?SW_HIDE:SW_SHOWNA);
   for(int id:{Report,ReportLabel})
-   ShowWindow(GetDlgItem(window_,id),show_results_?SW_SHOWNA:SW_HIDE);
+   ShowWindow(GetDlgItem(window_,id),show_results_&&!reviewing_?SW_SHOWNA:SW_HIDE);
+  for(int id:{DataLabel,DataChoice,DataPreview,DataSave,DataCancel})
+   ShowWindow(GetDlgItem(window_,id),reviewing_?SW_SHOWNA:SW_HIDE);
+  for(int id:{DataQuery,DataFind})
+   ShowWindow(GetDlgItem(window_,id),reviewing_&&native_data_?SW_SHOWNA:SW_HIDE);
+  ShowWindow(GetDlgItem(window_,DataNext),reviewing_&&(native_data_||batch_)?SW_SHOWNA:SW_HIDE);
+  ShowWindow(GetDlgItem(window_,DataPrev),reviewing_&&batch_?SW_SHOWNA:SW_HIDE);
+  enable(DataChoice,!data_pending());
+  enable(DataPrev,batch_&&!data_pending()&&first_row_>0);
+  enable(DataNext,!data_pending()&&(more_data_||(batch_&&first_row_+ai::direct::Review::page_size<batch_->preview_size())));
+  enable(DataSave,reviewing_&&!data_pending()&&(batch_||!selected_json_.empty()));
+  enable(ImportData,!busy());
+  enable(ExportData,!busy());
   if(!gpu_filters())preview_metrics_.clear();
   set(ReportLabel,preview_metrics_.empty()?L"Local experiments   /   learning.mtblearn":preview_metrics_);
   if(show_results_)set(Report,findings_);
   set(Learning,study_status_.empty()?L"Optional. Test resize methods and save evidence locally across projects.":study_status_);
   ShowWindow(GetDlgItem(window_,EnableProject),
-             connected&&!project_ok&&engine_.project().open()?SW_SHOWNA:SW_HIDE);
+             !reviewing_&&connected&&!project_ok&&engine_.project().open()?SW_SHOWNA:SW_HIDE);
   enable(EnableProject,!busy()&&connected&&!project_ok&&engine_.project().open());
   set(Connect,connected?L"Reconnect":managed()?L"Start":L"Connect");
   set(Ask,answering_.valid()?L"Working...":L"Ask");
@@ -529,7 +558,193 @@ private:
   stores_.clear();
   refresh();
  }
+ std::filesystem::path data_path(bool save) const {
+  if(pick_data_)return pick_data_(save);
+  std::wstring name(32768,L'\0');
+  OPENFILENAMEW dialog{};
+  dialog.lStructSize=sizeof(dialog);
+  dialog.hwndOwner=window_;
+  dialog.lpstrFilter=L"MTB AI references (*.jsonl)\0*.jsonl\0\0";
+  dialog.lpstrTitle=save?L"Export to a new JSONL file":L"Review local JSONL references";
+  dialog.lpstrDefExt=L"jsonl";
+  dialog.lpstrFile=name.data();
+  dialog.nMaxFile=static_cast<DWORD>(name.size());
+  dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_HIDEREADONLY;
+  if(!save)dialog.Flags|=OFN_FILEMUSTEXIST;
+  if(save?GetSaveFileNameW(&dialog):GetOpenFileNameW(&dialog))return name.c_str();
+  if(CommDlgExtendedError())throw std::runtime_error("File dialog failed");
+  return {};
+ }
+ void end_review(const std::wstring& message){
+  reviewing_=false;
+  KillTimer(window_,DataTimer);
+  batch_.reset();
+  cancel_data_.reset();
+  native_data_.reset();
+  set(DataQuery,L"");
+  more_data_=false;
+  data_ids_.clear();
+  selected_json_.clear();
+  SendDlgItemMessageW(window_,DataChoice,CB_RESETCONTENT,0,0);
+  set(DataPreview,L"");
+  status_=message;
+  refresh();
+ }
+ void select_reference(){
+  selected_json_.clear();
+  const auto i=static_cast<std::size_t>(SendDlgItemMessageW(window_,DataChoice,CB_GETCURSEL,0,0));
+  std::string json;
+  if(i<data_ids_.size()&&native_data_&&native_data_->get(data_ids_[i].substr(7),json,true)){
+   selected_id_=data_ids_[i].substr(7);
+   selected_json_=std::move(json);
+  }
+  set(DataPreview,selected_json_.empty()?L"This entry has no valid direct import metadata.":wide(selected_json_));
+  enable(DataSave,!selected_json_.empty());
+ }
+ void load_page(const std::string& after){
+  data_ids_=native_data_->page(after);
+  more_data_=data_ids_.size()>100;
+  if(more_data_)data_ids_.resize(100);
+  enable(DataNext,more_data_);
+ }
+ void find_data(bool next=false){
+  if(!native_data_)return;
+  const auto query=read(DataQuery);
+  if(next&&!query.empty()){set(Status,L"Press Find to search, or clear the query to browse.");return;}
+  const auto cursor=next&&!data_ids_.empty()?data_ids_.back():std::string{};
+  data_ids_.clear();
+  more_data_=false;
+  enable(DataNext,false);
+  if(query.empty())load_page(cursor);
+  else for(const auto& id:native_data_->search(query))data_ids_.push_back("direct:"+id);
+  SendDlgItemMessageW(window_,DataChoice,CB_RESETCONTENT,0,0);
+  for(const auto& id:data_ids_){
+   const auto label=wide(id.substr(7));
+   if(SendDlgItemMessageW(window_,DataChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()))<0)
+    throw std::runtime_error("Cannot list native matches");
+  }
+  SendDlgItemMessageW(window_,DataChoice,CB_SETCURSEL,0,0);
+  select_reference();
+  if(data_ids_.empty())set(DataPreview,L"No matches. Clear the search and press Find to list all references.");
+  set(Status,L"MTB Native Data Engine | "+std::to_wstring(data_ids_.size())+L" local results");
+ }
+ void preview_import(){
+  using Review=ai::direct::Review;
+  const auto last=std::min(batch_->preview_size(),first_row_+Review::page_size);
+  set(DataPreview,wide(batch_->page(first_row_)));
+  status_=L"Review "+std::to_wstring(first_row_+1)+L"-"+std::to_wstring(last)+
+          L" of "+std::to_wstring(batch_->preview_size())+L" review items. Import all saves every page.";
+  refresh();
+ }
+ void cancel_data(){
+  if(data_pending()){
+   cancel_data_->store(true);
+   status_=L"Stopping import...";
+   refresh();
+  }else end_review(L"Cancelled. No changes saved.");
+ }
+ void finish_data(){
+  using namespace std::chrono_literals;
+  if(staging_.valid()){
+   if(staging_.wait_for(0ms)!=std::future_status::ready)return;
+   KillTimer(window_,DataTimer);
+   batch_=staging_.get();
+   if(cancel_data_->load())return end_review(L"Import cancelled.");
+   if(!batch_)return end_review(L"Check file access, disk space, JSONL records and duplicate IDs.");
+   first_row_=0;
+   preview_import();
+   SetFocus(GetDlgItem(window_,DataChoice));
+   return;
+  }
+  if(!saving_.valid()||saving_.wait_for(0ms)!=std::future_status::ready)return;
+  KillTimer(window_,DataTimer);
+  auto db=saving_.get();
+  if(!db&&cancel_data_->load())return end_review(L"Import cancelled. No changes saved.");
+  if(!db)return end_review(L"Import failed. Check IDs, disk space, folder lock and store health.");
+  if(connection_){
+   connection_->knowledge=db;
+   connection_->references=StoreStatus::Loaded;
+   connection_->reference_count=db->size();
+   connection_->learning.replace_references(db);
+   engine_.ai_runtime().learning()=connection_->learning;
+   update_counts();
+  }
+  end_review(L"Imported "+std::to_wstring(batch_->size())+L" unverified local reference(s).");
+ }
+ void review_data(int id){
+  if(directory_.empty()){set(Status,L"Local AI folder unavailable.");return;}
+  reviewing_=true;
+  refresh();
+  const auto add=[&](const std::wstring& option){
+   if(SendDlgItemMessageW(window_,DataChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(option.c_str()))<0)
+    throw std::runtime_error("Cannot list references");
+  };
+  if(id==ImportData){
+   const auto path=data_path(false);
+   if(path.empty())return end_review(L"Import cancelled.");
+   for(auto domain:{L"shared",L"game",L"asset3d",L"animation",L"movie",L"simulation"})add(domain);
+   SendDlgItemMessageW(window_,DataChoice,CB_SETCURSEL,0,0);
+   set(DataLabel,L"Import into");
+   set(DataSave,L"Import all");
+   status_=L"Checking local records. Cancel to stop.";
+   cancel_data_=std::make_shared<std::atomic<bool>>(false);
+   if(!SetTimer(window_,DataTimer,40,nullptr))return end_review(L"Could not start import timer.");
+   staging_=std::async(std::launch::async,[path,cancel=cancel_data_]{
+    std::ifstream file(path,std::ios::binary);
+    return ai::direct::Review::stage(file,cancel.get());
+   });
+   refresh();
+   return;
+  }else{
+   native_data_=ai::native_data::Engine::browse(directory_);
+   load_page({});
+   if(data_ids_.empty())return end_review(L"No direct references to export.");
+   for(const auto& key:data_ids_)add(wide(key.substr(7)));
+   set(DataLabel,L"Reference ID");
+   set(DataSave,L"Save copy...");
+   status_=L"MTB Native Data Engine | Find searches all pages. Clear and Find to restart.";
+  }
+  SendDlgItemMessageW(window_,DataChoice,CB_SETCURSEL,0,0);
+  if(native_data_)select_reference();
+  refresh();
+  SetFocus(GetDlgItem(window_,DataChoice));
+ }
+ void save_data(){
+  if(native_data_){
+   if(selected_json_.empty())return;
+   const auto path=data_path(true);
+   if(path.empty())return;
+   if(_wcsicmp(path.extension().c_str(),L".jsonl")!=0){set(Status,L"Choose a new .jsonl file.");return;}
+   if(!native_data_||ai::direct::export_file(*native_data_,selected_id_,path)!=0){
+    set(Status,L"Export failed. Check the reference, free space and filename. Existing files are protected.");return;
+   }
+   return end_review(L"Exported one local reference.");
+  }
+  if(!batch_||data_pending())return;
+  status_=L"Saving reviewed references locally...";
+  if(!SetTimer(window_,DataTimer,40,nullptr))return end_review(L"Could not start import timer.");
+  saving_=std::async(std::launch::async,[dir=directory_,domain=read(DataChoice),rows=batch_,cancel=cancel_data_]{
+   return ai::direct::save_reviewed(dir,domain,*rows,cancel.get());
+  });
+  refresh();
+ }
  void command(int id) {
+  if(reviewing_){
+   if(id==DataCancel||id==IDCANCEL)cancel_data();
+   else if(data_pending())return;
+   else if(batch_&&id==DataNext&&first_row_+ai::direct::Review::page_size<batch_->preview_size()){
+    first_row_+=ai::direct::Review::page_size;
+    preview_import();
+   }else if(batch_&&id==DataPrev&&first_row_>0){
+    first_row_-=ai::direct::Review::page_size;
+    preview_import();
+   }
+   else if(id==DataSave)save_data();
+   else if(id==DataFind)find_data();
+   else if(id==DataNext)find_data(true);
+   return;
+  }
+  if((id==ImportData||id==ExportData)&&!busy()){review_data(id);return;}
   if(id==IDCANCEL){ShowWindow(window_,SW_HIDE);return;}
   if(id==Folder){
    std::error_code ec;
@@ -653,7 +868,9 @@ private:
   control(L"BUTTON",L"Disconnect",Disconnect,button,362,120,132,32);
   control(L"BUTTON",L"Open AI folder",Folder,button,504,120,178,32);
   control(L"STATIC",L"",Status,SS_NOPREFIX|SS_ENDELLIPSIS,18,164,664,25);
-  control(L"STATIC",L"",Stores,SS_NOPREFIX,18,190,664,26);
+  control(L"STATIC",L"",Stores,SS_NOPREFIX|SS_ENDELLIPSIS,18,190,414,26);
+  control(L"BUTTON",L"Import data...",ImportData,button,438,188,118,29);
+  control(L"BUTTON",L"Export data...",ExportData,button,564,188,118,29);
   control(L"BUTTON",L"Auto-learn",Learn,WS_TABSTOP|BS_AUTOCHECKBOX,18,220,114,30);
   control(L"BUTTON",L"Web sources",Online,WS_TABSTOP|BS_AUTOCHECKBOX,134,220,132,30);
   control(L"BUTTON",L"GPU tests",GpuTests,WS_TABSTOP|BS_AUTOCHECKBOX,266,220,112,30);
@@ -675,6 +892,16 @@ private:
   control(L"STATIC",L"Local experiments   /   Generated images   /   learning.mtblearn",
           ReportLabel,SS_NOPREFIX|SS_ENDELLIPSIS,18,335,664,24);
   control(L"EDIT",L"",Report,multi|ES_READONLY,18,364,664,303);
+  control(L"STATIC",L"",DataLabel,0,18,336,122,25);
+  control(L"COMBOBOX",L"",DataChoice,WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,142,332,540,220);
+  control(L"EDIT",L"",DataPreview,multi|ES_READONLY,18,367,664,259);
+  const auto query=control(L"EDIT",L"",DataQuery,edit,18,635,212,32);
+  SendMessageW(query,EM_SETLIMITTEXT,256,0);
+  control(L"BUTTON",L"Find",DataFind,button,236,635,78,32);
+  control(L"BUTTON",L"Previous",DataPrev,button,18,635,120,32);
+  control(L"BUTTON",L"Next",DataNext,button,320,635,80,32);
+  control(L"BUTTON",L"Cancel",DataCancel,button,408,635,124,32);
+  control(L"BUTTON",L"",DataSave,button,542,635,140,32);
   refresh();
  }
  static LRESULT CALLBACK procedure(HWND w,UINT msg,WPARAM a,LPARAM b) {
@@ -686,14 +913,18 @@ private:
   }
   if(self)try{
    if(msg==WM_CREATE){self->build();return 0;}
+   if(msg==WM_TIMER&&a==DataTimer){self->finish_data();return 0;}
    if(msg==WM_COMMAND&&(((LOWORD(a)==Server||LOWORD(a)==ModelFile)&&HIWORD(a)==EN_CHANGE)||
       (LOWORD(a)==Model&&(HIWORD(a)==CBN_EDITCHANGE||HIWORD(a)==CBN_SELCHANGE)))){
     // The combo edit text is updated after CBN_SELCHANGE returns.
     PostMessageW(w,WM_APP+1,0,0);return 0;
    }
    if(msg==WM_APP+1){self->fields_changed();return 0;}
+   if(msg==WM_COMMAND&&LOWORD(a)==DataChoice&&HIWORD(a)==CBN_SELCHANGE&&self->native_data_){
+    self->select_reference();return 0;
+   }
    if(msg==WM_COMMAND&&HIWORD(a)==BN_CLICKED){self->command(LOWORD(a));return 0;}
-   if(msg==WM_CLOSE){ShowWindow(w,SW_HIDE);return 0;}
+   if(msg==WM_CLOSE){if(self->reviewing_)self->cancel_data();ShowWindow(w,SW_HIDE);return 0;}
    if(msg==WM_NCDESTROY){
     self->window_=nullptr;
     if(self->font_)DeleteObject(self->font_);
@@ -701,6 +932,7 @@ private:
    }
   }catch(...){
    if(msg==WM_CREATE)return -1;
+   if(self->reviewing_){self->end_review(L"Local file operation failed. Check permissions.");return 0;}
    SetDlgItemTextW(w,Status,L"Local AI operation failed. Please reconnect.");
    return 0;
   }
@@ -708,8 +940,9 @@ private:
  }
 public:
  static constexpr UINT Menu=250,Timer=51;
- explicit LocalAiPanel(hybrid::HybridEngine& engine,ai::LocalHttpExchangeFn exchange={})
-  :engine_(engine),exchange_(std::move(exchange)){}
+ bool data_pending()const{return staging_.valid()||saving_.valid();}
+ explicit LocalAiPanel(hybrid::HybridEngine& engine,ai::LocalHttpExchangeFn exchange={},DataPicker picker={})
+  :engine_(engine),exchange_(std::move(exchange)),pick_data_(std::move(picker)){}
  LocalAiPanel(const LocalAiPanel&)=delete;
  LocalAiPanel& operator=(const LocalAiPanel&)=delete;
  void initialize(HWND owner,const std::filesystem::path& settings) {
@@ -950,6 +1183,10 @@ public:
   refresh();
  }
  void shutdown() {
+  if(cancel_data_)cancel_data_->store(true);
+  if(staging_.valid())staging_.wait();
+  if(saving_.valid())saving_.wait();
+  if(window_)KillTimer(window_,DataTimer);
   stop_study();
   KillTimer(owner_,Timer);
   stop_server();

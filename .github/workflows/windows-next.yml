@@ -17,7 +17,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Configure fast application build
         run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=OFF
       - name: Build Release application
@@ -63,7 +63,7 @@ jobs:
             if (Test-Path $crash) { Get-Content $crash }
             throw "GUI exited with code $($app.ExitCode) on close."
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: MTBStudioX-Pro-WindowsNext-x64
