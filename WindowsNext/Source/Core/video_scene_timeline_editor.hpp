@@ -142,6 +142,31 @@ public:
         return true;
     }
 
+    // Commit a validated whole-list candidate (for example, Find scenes)
+    // as one edit. A no-op must not clear redo or schedule a new autosave.
+    bool replace_scenes(VideoSceneList candidate)
+    {
+        const auto& before = scenes_->scenes();
+        const auto& after = candidate.scenes();
+        bool same = before.size() == after.size();
+        for (std::size_t i = 0; same && i < before.size(); ++i) {
+            const auto& a = before[i];
+            const auto& b = after[i];
+            same = a.id == b.id &&
+                a.source_video_asset_id == b.source_video_asset_id &&
+                a.source_start_ms == b.source_start_ms &&
+                a.source_end_ms == b.source_end_ms &&
+                a.timeline_start_ms == b.timeline_start_ms &&
+                a.name == b.name &&
+                a.thumbnail_relative_path == b.thumbnail_relative_path;
+        }
+        if (same) return false;
+        remember();
+        *scenes_ = std::move(candidate);
+        repair_selection();
+        return true;
+    }
+
     bool undo()
     {
         if (undo_.empty()) return false;
