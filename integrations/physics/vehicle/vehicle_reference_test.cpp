@@ -148,6 +148,17 @@ int main(){
   assert(!apply_axle_torque_vectoring(in,out));
   assert(out.left_torque==before.left_torque&&out.yaw_moment==before.yaw_moment);
  }
+ // An axle already outside both wheel capacities has no feasible conservative vectoring solution.
+ {
+  AxleTorqueVectoringInput in;
+  in.left_torque=100;in.right_torque=100;
+  in.requested_left_delta=0;in.maximum_left_delta=1000;
+  in.left_normal_load=10;in.right_normal_load=10;
+  in.friction_coefficient=.5;in.wheel_radius=.2;in.track_width=1.5;
+  AxleTorqueVectoringOutput out{7,8,9,10,11};
+  assert(!apply_axle_torque_vectoring(in,out));
+  assert(out.left_torque==7&&out.right_torque==8&&out.yaw_moment==10);
+ }
  // Center differential transfers torque toward the slower axle, preserving total torque.
  {
   CenterDifferentialOutput out{99,99,99};
