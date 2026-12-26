@@ -120,3 +120,13 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Tests cover static equal distribution, longitudinal transfer, lateral transfer direction, left/right symmetry, wheel-lift detection and transactional rejection of invalid track width.
 - This remains a quasi-static reference, not a coupled 6-DOF chassis, suspension kinematics, aero, tire-contact or transient load-transfer solver.
 - The combined standalone suite including the newest load-transfer tests has not yet been executed. Run `run_vehicle_reference_tests.ps1` on Windows for strict MSVC C++17/C++20 verification. Do not infer this test from the WindowsNext application fast-build workflow.
+
+## FWD/RWD/AWD torque distribution reference — 2026-12-26
+
+- Added validated open-differential baseline torque routing for front-wheel drive, rear-wheel drive and all-wheel drive.
+- AWD front/rear axle fraction is explicit; left/right split fractions are explicit per axle. The two wheel torques are computed by subtraction from axle torque to minimise split-rounding drift.
+- Positive drive torque and negative engine-braking torque are both supported; total wheel torque must equal input torque within floating-point tolerance.
+- Invalid layout, non-finite torque or ratios outside [0,1] are rejected transactionally.
+- Regression cases cover FWD, RWD, 35:65 AWD, asymmetric left/right splits, negative torque conservation and invalid inputs.
+- This is torque distribution only. It is not a transmission/gearbox, clutch, engine map, centre differential dynamics, traction control, torque vectoring or full drivetrain integration.
+- The complete combined reference suite (including the newest drivetrain additions) has not yet been executed. The supplied standalone MSVC C++17/C++20 runner must be run on the user's Windows PC; do not count the application fast-build workflow as proof of this independent suite.
