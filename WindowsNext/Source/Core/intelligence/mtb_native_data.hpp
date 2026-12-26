@@ -135,11 +135,12 @@ public:
         if(mapping.next())mapped_bytes=mapping.number(0);
         if(!create)require(version()==2);
     }
-    void append(const std::filesystem::path& dir,const std::string& domain,const std::vector<direct::Record>& rows){
+    template<class Stream>
+    void append(const std::filesystem::path& dir,const std::string& domain,Stream stream){
         std::lock_guard<std::mutex> guard(mutex_);
         db_.exec("BEGIN IMMEDIATE");
         try{
-            std::size_t added=0;
+            long long added=0;
             if(version()==0){
                 schema();
                 const auto path=dir/"knowledge.mtbknowledge";
@@ -150,12 +151,12 @@ public:
                     old.visit_snapshot([&](const Entry& entry){write(entry);++added;});
                 }
             }else require(version()==2);
-            for(const auto& row:rows){
+            stream([&](const direct::Record& row){
                 write(row.entry(domain));
                 ++added;
-            }
+            });
             db_.query("UPDATE totals SET records=records+? WHERE singleton=1")
-                .bind(1,static_cast<int>(added)).run();
+                .bind64(1,added).run();
             db_.exec("COMMIT");
         }catch(...){
             db_.exec("ROLLBACK");
@@ -166,7 +167,7 @@ public:
         if(std::filesystem::exists(dir/filename))return std::make_shared<Engine>(dir/filename);
         // A pre-migration export must not create or modify durable files.
         auto temp=std::make_shared<Engine>(":memory:",true);
-        temp->append(dir,"shared",{});
+        temp->append(dir,"shared",[](auto){});
         return temp;
     }
     std::size_t count()override{

@@ -29,22 +29,77 @@ public:
     ImportLock& operator=(const ImportLock&)=delete;
 };
 
-inline bool parse_batch(const std::string& bytes,std::vector<Record>& rows) {
-    rows.clear();
-    if (bytes.empty()||bytes.size()>max_bytes) return false;
-    std::istringstream lines(bytes);
-    std::string line;
-    std::set<std::string> ids;
-    while (std::getline(lines,line)) {
-        Record row;
-        if (rows.size()>=256||!row.parse(line)||!ids.insert(row.fields.at("id")).second) return false;
-        rows.push_back(std::move(row));
+// SQLite's empty filename creates a private temporary database deleted on close.
+// Keep both the reviewed bytes and unique ID index out of the live knowledge store.
+class Review {
+    native_data::Database db_{fs::path{}};
+    long long count_=0;
+    explicit Review(std::istream& input,const std::atomic<bool>* cancel){
+        db_.exec("PRAGMA cache_size=-1024");
+        db_.exec("PRAGMA cache_spill=ON");
+        db_.exec("CREATE TABLE staged(seq INTEGER PRIMARY KEY,id BLOB UNIQUE,body BLOB,digest BLOB)");
+        db_.exec("BEGIN");
+        auto insert=db_.query("INSERT INTO staged(id,body,digest) VALUES(?,?,?)");
+        std::vector<char> buffer(max_line_bytes+2);
+        for(;;){
+            if(cancel&&cancel->load())throw std::runtime_error("Cancelled");
+            input.getline(buffer.data(),static_cast<std::streamsize>(buffer.size()));
+            if(input.bad())throw std::runtime_error("Read failed");
+            if(input.eof()&&!input.gcount())break;
+            if(input.fail())throw std::runtime_error("Invalid line or read error");
+            const auto length=static_cast<std::size_t>(input.gcount())-(input.eof()?0u:1u);
+            Record row;
+            if(length>max_line_bytes||!row.parse(std::string(buffer.data(),length))||
+               !Store::accepts(row.entry("shared")))throw std::runtime_error("Invalid reference");
+            const auto body=row.json();
+            insert.bind(1,row.fields.at("id")).bind(2,body).bind(3,native_data::checksum(body)).run();
+            ++count_;
+            if(input.eof())break;
+        }
+        if(!count_)throw std::runtime_error("Empty input");
+        db_.exec("COMMIT");
     }
-    return !rows.empty();
-}
+    static std::string checked(native_data::Database::Statement& row){
+        auto body=row.bytes(0);
+        if(native_data::checksum(body)!=row.bytes(1))throw std::runtime_error("Damaged review");
+        return body;
+    }
+public:
+    static std::shared_ptr<Review> stage(std::istream& input,const std::atomic<bool>* cancel=nullptr){
+        try{return std::shared_ptr<Review>(new Review(input,cancel));}
+        catch(const std::exception&){return {};}
+    }
+    long long size()const{return count_;}
+    static constexpr long long page_size=8;
+    std::string page(long long after){
+        auto q=db_.query("SELECT body,digest FROM staged WHERE seq>? ORDER BY seq LIMIT ?");
+        q.bind64(1,after).bind64(2,page_size);
+        std::string preview;
+        while(q.next())preview+=checked(q)+"\r\n";
+        return preview;
+    }
+    void print(std::ostream& out){
+        auto q=db_.query("SELECT body,digest FROM staged ORDER BY seq");
+        while(q.next())out<<checked(q)<<'\n';
+    }
+    template<class Emit> void replay(Emit emit,const std::atomic<bool>* cancel){
+        auto q=db_.query("SELECT body,digest FROM staged ORDER BY seq");
+        long long seen=0;
+        while(q.next()){
+            if(cancel&&cancel->load())throw std::runtime_error("Cancelled");
+            Record row;
+            if(!row.parse(checked(q)))throw std::runtime_error("Invalid staged reference");
+            emit(row);
+            ++seen;
+        }
+        if(seen!=count_||(cancel&&cancel->load()))throw std::runtime_error("Incomplete import");
+    }
+};
+
 inline std::shared_ptr<Store> save_reviewed(const fs::path& directory,const std::string& domain,
-                                            const std::vector<Record>& rows) {
-    if (directory.empty()||rows.empty()||rows.size()>256) return {};
+                                            Review& rows,const std::atomic<bool>* cancel=nullptr) {
+    if(directory.empty()||(cancel&&cancel->load()))return {};
+    auto stream=[&](auto emit){rows.replay(emit,cancel);};
     fs::create_directories(directory);
     ImportLock lock(directory/".mtb-native-writer");
     if(!lock.held()||fs::exists(directory/".direct-import.lock"))return {};
@@ -60,28 +115,26 @@ inline std::shared_ptr<Store> save_reviewed(const fs::path& directory,const std:
             if(ec)return {};
             {
                 native_data::Engine first(pending,true);
-                first.append(directory,domain,rows);
+                first.append(directory,domain,stream);
             }
-            if(fs::exists(path))return {};
+            if(fs::exists(path)||(cancel&&cancel->load()))return {};
             fs::rename(pending,path);
             return std::make_shared<Store>(std::make_shared<native_data::Engine>(path));
         }
         auto engine=std::make_shared<native_data::Engine>(path);
         auto db=std::make_shared<Store>(engine);
-        engine->append(directory,domain,rows);
+        engine->append(directory,domain,stream);
         return db;
     }catch(const std::exception&){return {};}
 }
 inline bool import_batch(const fs::path& directory,const std::string& domain,
-                         const std::string& bytes,std::istream& answers,std::ostream& preview) {
-    std::vector<Record> rows;
-    if (directory.empty()||!parse_batch(bytes,rows)) return false;
-    for (const auto& row:rows) {
-        preview<<row.json()<<"\n";
-    }
-    preview<<"Import entire batch as unverified references into "<<domain<<"? [y/N] "<<std::flush;
+                         std::istream& input,std::istream& answers,std::ostream& preview) {
+    auto rows=Review::stage(input);
+    if(directory.empty()||!rows)return false;
+    rows->print(preview);
+    preview<<"Import "<<rows->size()<<" unverified references into "<<domain<<"? [y/N] "<<std::flush;
     std::string answer;
-    if (!std::getline(answers,answer)||(answer!="y"&&answer!="Y")) return false;
-    return save_reviewed(directory,domain,rows)!=nullptr;
+    if(!preview||!std::getline(answers,answer)||(answer!="y"&&answer!="Y"))return false;
+    return save_reviewed(directory,domain,*rows)!=nullptr;
 }
 } // namespace mtb::ai::direct

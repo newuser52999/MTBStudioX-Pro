@@ -38,6 +38,16 @@ struct Host {
  void click(int id)const{
   check(enabled(id),"button disabled");
   SendMessageW(field(id),BM_CLICK,0,0);
+  const auto started=GetTickCount64();
+  while(panel.data_pending()){
+   check(GetTickCount64()-started<30000,"streaming operation timed out");
+   MSG msg{};
+   while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+    TranslateMessage(&msg);
+    DispatchMessageW(&msg);
+   }
+   Sleep(2);
+  }
  }
  std::wstring read(int id)const{
   wchar_t text[4096]{};
@@ -388,6 +398,32 @@ static void exercise_data(const fs::path& dir,const ai::startup::Preferences& cf
  const auto hits=host.engine.ai_runtime().learning().recall("Zircontimer",ai::StudioDomain::Game,4);
  check(calls==1&&!hits.references.empty()&&hits.references.front().entry.id=="direct:second"&&
        hits.references.front().entry.domain=="game","live reference refresh");
+ {
+  std::ofstream stream(input,std::ios::binary);
+  ai::direct::Record item;
+  check(item.parse(row),"stream fixture");
+  item.fields["content"]=std::string(15000,'x');
+  for(int i=0;i<300;++i){
+   item.fields["id"]="page-"+std::to_string(i);
+   stream<<item.json()<<"\n";
+  }
+ }
+ check(fs::file_size(input)>4194304,"small streaming fixture");
+ SendMessageW(host.field(Panel::ImportData),BM_CLICK,0,0);
+ check(host.panel.data_pending()&&!host.enabled(Panel::DataSave),"expected background review");
+ host.click(Panel::DataCancel);
+ check(db.size()==2,"cancelled stream changed knowledge");
+ host.click(Panel::ImportData);
+ check(host.read(Panel::Status).find(L"1-8 of 300")!=std::wstring::npos,"first preview page");
+ host.click(Panel::DataNext);
+ check(host.read(Panel::Status).find(L"9-16 of 300")!=std::wstring::npos,"next preview page");
+ host.click(Panel::DataPrev);
+ check(host.read(Panel::Status).find(L"1-8 of 300")!=std::wstring::npos,"previous preview page");
+ std::ofstream(input)<<"{}\n";
+ host.click(Panel::DataSave);
+ check(db.size()==302&&db.copy_by_id("direct:page-299",entry)&&!entry.verified&&calls==1,
+       "large reviewed stream was not committed locally");
+ std::cout<<"PASS background import over 4 MiB, cancel, paging and reviewed snapshot\n";
  std::cout<<"PASS Local AI direct JSONL review, cancellation, import, export and live refresh\n";
 }
 

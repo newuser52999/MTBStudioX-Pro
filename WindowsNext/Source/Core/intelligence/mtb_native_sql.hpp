@@ -19,6 +19,7 @@ int sqlite3_finalize(sqlite3_stmt*);
 int sqlite3_reset(sqlite3_stmt*);
 int sqlite3_step(sqlite3_stmt*);
 int sqlite3_bind_blob(sqlite3_stmt*,int,const void*,int,void(*)(void*));
+int sqlite3_bind_int64(sqlite3_stmt*,int,long long);
 int sqlite3_bind_int(sqlite3_stmt*,int,int);
 const void* sqlite3_column_blob(sqlite3_stmt*,int);
 int sqlite3_column_bytes(sqlite3_stmt*,int);
@@ -63,6 +64,7 @@ public:
             return *this;
         }
         Statement& bind(int i,int n){check(sqlite3_bind_int(stmt_,i,n));return *this;}
+        Statement& bind64(int i,long long n){check(sqlite3_bind_int64(stmt_,i,n));return *this;}
         bool next(){
             const auto rc=sqlite3_step(stmt_);
             if(rc==100)return true;
