@@ -45,20 +45,27 @@ class Engine final:public v2::KnowledgeReader {
         db_.exec("INSERT INTO totals VALUES(1,0)");
         db_.exec("PRAGMA user_version=2");
     }
-    void write(const Entry& e){
-        require(direct::Store::accepts(e));
-        const auto packed=codec::pack(e.content),key=checksum(e.content);
+    long long object(const std::string& data){
+        const auto packed=codec::pack(data),key=checksum(data);
         // Compare bytes, not just fingerprints, before sharing an object.
         db_.query("INSERT INTO objects(digest,packed,n) SELECT ?1,?2,?3 WHERE NOT EXISTS "
                   "(SELECT 1 FROM objects WHERE digest=?1 AND packed=?2)")
-            .bind(1,key).bind(2,packed).bind(3,static_cast<int>(e.content.size())).run();
+            .bind(1,key).bind(2,packed).bind(3,static_cast<int>(data.size())).run();
         db_.exec("INSERT INTO recovery SELECT oid,packed FROM objects WHERE oid=last_insert_rowid() AND changes()=1");
+        auto q=db_.query("SELECT oid FROM objects WHERE digest=? AND packed=? LIMIT 1");
+        q.bind(1,key).bind(2,packed);
+        require(q.next());
+        return q.integer(0);
+    }
+    void write(const Entry& e){
+        require(direct::Store::accepts(e));
+        const auto oid=object(e.content);
         const auto meta=metadata(e);
         direct::Record row;
-        const bool direct_record=direct::decode_entry(e,row);
-        db_.query("INSERT INTO refs SELECT ?,?,oid,?,?,?,? FROM objects WHERE digest=? AND packed=? LIMIT 1")
-            .bind(1,e.id).bind(2,e.domain).bind(3,meta).bind(4,stamp(e,meta))
-            .bind(5,int(e.verified)).bind(6,int(direct_record)).bind(7,key).bind(8,packed).run();
+        const bool direct_record=direct::decode_entry(e,row,true);
+        db_.query("INSERT INTO refs VALUES(?,?,?,?,?,?,?)")
+            .bind(1,e.id).bind(2,e.domain).bind64(3,oid).bind(4,meta).bind(5,stamp(e,meta))
+            .bind(6,int(e.verified)).bind(7,int(direct_record)).run();
         auto inserted=db_.query("SELECT changes()");
         require(inserted.next()&&inserted.number(0)==1);
         std::map<std::string,int> score;
@@ -76,6 +83,74 @@ class Engine final:public v2::KnowledgeReader {
         auto insert=db_.query("INSERT INTO terms VALUES(?,?,?)");
         for(const auto& term:score)
             insert.bind(1,e.id).bind(2,term.first).bind(3,term.second).run();
+    }
+    static std::string block_stamp(const std::string& id,long long part,const std::string& data){
+        return checksum(id+":"+std::to_string(part)+":"+checksum(data));
+    }
+    void write_blocks(const std::string& id,const direct::Record& row){
+        db_.exec("CREATE TABLE IF NOT EXISTS chunks(id BLOB,part INTEGER,oid INTEGER REFERENCES objects,digest BLOB,PRIMARY KEY(id,part)) WITHOUT ROWID");
+        db_.exec("CREATE TABLE IF NOT EXISTS locations(id BLOB,word BLOB,part INTEGER,PRIMARY KEY(id,word)) WITHOUT ROWID");
+        auto insert=db_.query("INSERT INTO chunks VALUES(?,?,?,?)");
+        auto post=db_.query("INSERT OR IGNORE INTO terms VALUES(?,?,1)");
+        auto locate=db_.query("INSERT OR IGNORE INTO locations VALUES(?,?,?)");
+        long long part=0;
+        std::string carry;
+        row.replay([&](const std::string& data){
+            require(++part<=row.parts&&!data.empty()&&data.size()<=32780);
+            insert.bind(1,id).bind64(2,part).bind64(3,object(data)).bind(4,block_stamp(id,part,data)).run();
+            // Keep the unfinished ASCII token, capped beyond the longest indexed stem.
+            auto text=carry+data;
+            carry.clear();
+            if(part<row.parts){
+                const auto start=text.find_last_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")+1;
+                carry=text.substr(start,100);
+                text.resize(start);
+            }
+            std::set<std::string> seen;
+            for(const auto& term:detail::terms(text)){
+                if(term.size()>96||!seen.insert(term).second)continue;
+                post.bind(1,id).bind(2,term).run();
+                locate.bind(1,id).bind(2,term).bind64(3,part).run();
+            }
+        });
+        require(part==row.parts);
+    }
+    std::string block(const std::string& id,long long part){
+        auto q=db_.query("SELECT objects.packed,recovery.packed,n,chunks.digest FROM chunks JOIN objects USING(oid) "
+                         "LEFT JOIN recovery USING(oid) WHERE id=? AND part=?");
+        q.bind(1,id).bind64(2,part);
+        require(q.next()&&q.number(2)>0&&q.number(2)<=32780);
+        for(int copy=0;;++copy){
+            try{
+                auto data=codec::unpack(q.bytes(copy),static_cast<std::size_t>(q.number(2)));
+                require(block_stamp(id,part,data)==q.bytes(3));
+                return data;
+            }catch(const std::exception&){
+                if(copy)throw;
+                ++fallbacks;
+            }
+        }
+    }
+    void excerpt(Entry& e,std::string_view query){
+        direct::Record row;
+        if(e.tags.empty()||e.tags.back().rfind("mtb.direct.2 ",0)!=0||
+           !direct::decode_entry(e,row,true)||!row.parts)return;
+        std::lock_guard<std::mutex> guard(mutex_);
+        long long part=1;
+        for(const auto& term:detail::unique_terms(query)){
+            auto q=db_.query("SELECT part FROM locations WHERE id=? AND word=?");
+            q.bind(1,e.id).bind(2,term);
+            if(q.next()){part=q.integer(0);break;}
+        }
+        require(part>=1&&part<=row.parts);
+        auto text=block(e.id,part);
+        if(part>1){
+            const auto prior=block(e.id,part-1);
+            auto start=prior.size()>128?prior.size()-128:0;
+            while(start<prior.size()&&(static_cast<unsigned char>(prior[start])&192)==128)++start;
+            text=prior.substr(start)+text;
+        }
+        e.content=text+"\n\n"+row.fields.at("summary")+"\n\n"+row.fields.at("evidence_ref");
     }
     int version(){
         auto q=db_.query("PRAGMA user_version");
@@ -152,7 +227,9 @@ public:
                 }
             }else require(version()==2);
             stream([&](const direct::Record& row){
-                write(row.entry(domain));
+                auto entry=row.entry(domain);
+                write(entry);
+                if(row.parts)write_blocks(entry.id,row);
                 ++added;
             });
             db_.query("UPDATE totals SET records=records+? WHERE singleton=1")
@@ -203,11 +280,29 @@ public:
         }
         return true;
     }
-    bool get(const std::string& id,std::string& json){
+    bool get(const std::string& id,std::string& json,bool preview=false){
         Entry e;
         direct::Record row;
-        if(!lookup("direct:"+id,e)||!direct::decode_entry(std::move(e),row))return false;
+        if(!lookup("direct:"+id,e)||!direct::decode_entry(std::move(e),row,preview))return false;
         json=row.json();
+        return true;
+    }
+    bool stream_json(const std::string& id,const direct::Sink& emit){
+        Entry e;
+        direct::Record row;
+        const auto key="direct:"+id;
+        if(!lookup(key,e)||!direct::decode_entry(std::move(e),row,true))return false;
+        row.replay=[&](const direct::Sink& sink){
+            for(long long i=1;i<=row.parts;++i){
+                std::string data;
+                {
+                    std::lock_guard<std::mutex> guard(mutex_);
+                    data=block(key,i);
+                }
+                sink(data);
+            }
+        };
+        row.stream(emit);
         return true;
     }
     std::vector<std::string> page(const std::string& after=""){
@@ -238,7 +333,10 @@ public:
         direct::Store shortlist;
         for(const auto& id:ids){
             Entry e;
-            if(lookup(id,e))shortlist.upsert(e);
+            if(lookup(id,e)){
+                try{excerpt(e,query);}catch(const std::exception&){continue;}
+                shortlist.upsert(e);
+            }
             if(shortlist.size()>=std::max<std::size_t>(16,limit))break;
         }
         return shortlist.search_bm25(query,target,strict,limit,verified);

@@ -77,7 +77,7 @@ private:
  std::shared_ptr<ai::native_data::Engine> native_data_;
  bool more_data_=false;
  std::vector<std::string> data_ids_;
- std::string selected_json_;
+ std::string selected_json_,selected_id_;
  bool busy()const{return reviewing_||opening_.valid()||answering_.valid()||listing_.valid()||studying_.valid();}
  bool studying_allowed()const{
   return automatic_enabled_&&local_project()&&automatic::permitted(engine_.project().ai());
@@ -184,7 +184,7 @@ private:
   ShowWindow(GetDlgItem(window_,DataPrev),reviewing_&&batch_?SW_SHOWNA:SW_HIDE);
   enable(DataChoice,!data_pending());
   enable(DataPrev,batch_&&!data_pending()&&first_row_>0);
-  enable(DataNext,!data_pending()&&(more_data_||(batch_&&first_row_+ai::direct::Review::page_size<batch_->size())));
+  enable(DataNext,!data_pending()&&(more_data_||(batch_&&first_row_+ai::direct::Review::page_size<batch_->preview_size())));
   enable(DataSave,reviewing_&&!data_pending()&&(batch_||!selected_json_.empty()));
   enable(ImportData,!busy());
   enable(ExportData,!busy());
@@ -594,8 +594,10 @@ private:
   selected_json_.clear();
   const auto i=static_cast<std::size_t>(SendDlgItemMessageW(window_,DataChoice,CB_GETCURSEL,0,0));
   std::string json;
-  if(i<data_ids_.size()&&native_data_&&native_data_->get(data_ids_[i].substr(7),json))
+  if(i<data_ids_.size()&&native_data_&&native_data_->get(data_ids_[i].substr(7),json,true)){
+   selected_id_=data_ids_[i].substr(7);
    selected_json_=std::move(json);
+  }
   set(DataPreview,selected_json_.empty()?L"This entry has no valid direct import metadata.":wide(selected_json_));
   enable(DataSave,!selected_json_.empty());
  }
@@ -628,10 +630,10 @@ private:
  }
  void preview_import(){
   using Review=ai::direct::Review;
-  const auto last=std::min(batch_->size(),first_row_+Review::page_size);
+  const auto last=std::min(batch_->preview_size(),first_row_+Review::page_size);
   set(DataPreview,wide(batch_->page(first_row_)));
   status_=L"Review "+std::to_wstring(first_row_+1)+L"-"+std::to_wstring(last)+
-          L" of "+std::to_wstring(batch_->size())+L" unverified references. Import all saves every page.";
+          L" of "+std::to_wstring(batch_->preview_size())+L" review items. Import all saves every page.";
   refresh();
  }
  void cancel_data(){
@@ -713,12 +715,8 @@ private:
    const auto path=data_path(true);
    if(path.empty())return;
    if(_wcsicmp(path.extension().c_str(),L".jsonl")!=0){set(Status,L"Choose a new .jsonl file.");return;}
-   const auto bytes=selected_json_+"\n";
-   FILE* out=nullptr;
-   if(_wfopen_s(&out,path.c_str(),L"wbx")!=0){set(Status,L"Choose a new, writable filename. Existing files are protected.");return;}
-   const auto count=std::fwrite(bytes.data(),1,bytes.size(),out);
-   if(std::fclose(out)!=0||count!=bytes.size()){
-    set(Status,L"Export incomplete. Check disk space and discard the partial file.");return;
+   if(!native_data_||ai::direct::export_file(*native_data_,selected_id_,path)!=0){
+    set(Status,L"Export failed. Check the reference, free space and filename. Existing files are protected.");return;
    }
    return end_review(L"Exported one local reference.");
   }
@@ -734,7 +732,7 @@ private:
   if(reviewing_){
    if(id==DataCancel||id==IDCANCEL)cancel_data();
    else if(data_pending())return;
-   else if(batch_&&id==DataNext&&first_row_+ai::direct::Review::page_size<batch_->size()){
+   else if(batch_&&id==DataNext&&first_row_+ai::direct::Review::page_size<batch_->preview_size()){
     first_row_+=ai::direct::Review::page_size;
     preview_import();
    }else if(batch_&&id==DataPrev&&first_row_>0){
