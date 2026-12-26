@@ -1,8 +1,14 @@
 """Exercise the release checks with synthetic unit inputs only."""
 import io
+import json
+import os
+from pathlib import Path
+import tempfile
+from unittest import mock
 import unittest
 import zipfile
 
+import verify_sync
 from package import validate_sync
 from verify_gpu import verify, CASES, ENCODERS
 
@@ -28,6 +34,51 @@ def fixture(renderer='AMD Radeon(TM) 890M Graphics', encoder='h264_amf', omit=No
         z.writestr('Results.txt', '\r\n'.join(lines).encode('utf-8-sig'))
     data.seek(0)
     return data
+
+
+class SyncOutputTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(tmp.name)
+        self.args = ['--probe', 'probe', '--ffmpeg', 'ffmpeg', '--output']
+
+    @mock.patch('verify_sync.verify')
+    @mock.patch('sys.stderr', new_callable=io.StringIO)
+    def test_reject_other_destinations_before_running_probe(self, stderr, probe):
+        for name in ('../sync-windows.json', r'..\sync-windows.json', 'elsewhere.json',
+                     str(Path.cwd() / 'sync-windows.json'), 'sync-windows.json:alt'):
+            with self.subTest(name=name), self.assertRaises(SystemExit) as error:
+                verify_sync.main(self.args + [name])
+            self.assertEqual(error.exception.code, 2)
+        self.assertIn("invalid choice", stderr.getvalue())
+        probe.assert_not_called()
+        self.assertEqual(list(Path.cwd().iterdir()), [])
+
+    @mock.patch('sys.stdout', new_callable=io.StringIO)
+    @mock.patch('verify_sync.shutil.disk_usage')
+    @mock.patch('verify_sync.verify', return_value={'markers': 25200})
+    def test_replace_report_without_following_existing_link(self, probe, usage, stdout):
+        usage.return_value.free = 4 * 1024**3
+        other = Path('keep.txt')
+        other.write_bytes(b'original')
+        report = Path('sync-windows.json')
+        os.link(other, report)
+        verify_sync.main(self.args + [report.name])
+        probe.assert_called_once()
+        self.assertEqual(other.read_bytes(), b'original')
+        self.assertEqual(json.loads(report.read_text(encoding='utf-8')), probe.return_value)
+        self.assertEqual(json.loads(stdout.getvalue()), probe.return_value)
+        self.assertEqual(set(os.listdir()), {other.name, report.name})
+
+    def test_failed_replacement_preserves_last_result(self):
+        report = Path('sync-windows.json')
+        report.write_bytes(b'previous')
+        with mock.patch.object(Path, 'replace', side_effect=OSError), self.assertRaises(OSError):
+            verify_sync.write_report('{}')
+        self.assertEqual(report.read_bytes(), b'previous')
+        self.assertEqual(os.listdir(), [report.name])
 
 
 class ReleaseTests(unittest.TestCase):
