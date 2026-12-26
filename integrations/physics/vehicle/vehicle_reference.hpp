@@ -586,6 +586,47 @@ inline bool compute_yaw_stability_request(const YawStabilityParameters& p,
  out=next;
  return true;
 }
+struct YawStabilityActuationInput {
+ YawStabilityParameters controller{};
+ YawStabilityInput state{};
+ double left_torque=0.0,right_torque=0.0;
+ double maximum_left_delta=0.0;
+ double left_normal_load=0.0,right_normal_load=0.0;
+ double friction_coefficient=0.0;
+};
+struct YawStabilityActuationOutput {
+ YawStabilityOutput controller{};
+ AxleTorqueVectoringOutput vectoring{};
+ double achieved_yaw_moment=0.0,unmet_yaw_moment=0.0;
+};
+// Composes yaw control with the traction-bounded axle vectoring stage.
+// The reported achieved moment is derived from the torque shift actually allowed
+// by each wheel's friction capacity, not the unconstrained controller request.
+inline bool compute_traction_limited_yaw_actuation(const YawStabilityActuationInput& in,
+                                                   YawStabilityActuationOutput& out) noexcept {
+ YawStabilityOutput request;
+ if(!compute_yaw_stability_request(in.controller,in.state,request))return false;
+ AxleTorqueVectoringInput vector_input;
+ vector_input.left_torque=in.left_torque;
+ vector_input.right_torque=in.right_torque;
+ vector_input.requested_left_delta=request.requested_left_torque_delta;
+ vector_input.maximum_left_delta=in.maximum_left_delta;
+ vector_input.left_normal_load=in.left_normal_load;
+ vector_input.right_normal_load=in.right_normal_load;
+ vector_input.friction_coefficient=in.friction_coefficient;
+ vector_input.wheel_radius=in.controller.wheel_radius;
+ vector_input.track_width=in.controller.track_width;
+ AxleTorqueVectoringOutput vector_output;
+ if(!apply_axle_torque_vectoring(vector_input,vector_output))return false;
+ YawStabilityActuationOutput next;
+ next.controller=request;
+ next.vectoring=vector_output;
+ next.achieved_yaw_moment=vector_output.yaw_moment;
+ next.unmet_yaw_moment=request.requested_yaw_moment-next.achieved_yaw_moment;
+ if(!std::isfinite(next.unmet_yaw_moment))return false;
+ out=next;
+ return true;
+}
 struct CenterDifferentialInput {
  double front_left_omega=0.0,front_right_omega=0.0;
  double rear_left_omega=0.0,rear_right_omega=0.0;
