@@ -472,6 +472,50 @@ int main(){
   assert(!evaluate_wheel_heightfield_contact(field,in,out));
   assert(out.contact==before.contact&&out.normal_load==before.normal_load);
  }
+ // Contact wrench uses tau = r cross F with right-handed signs.
+ {
+  ContactWrenchInput in;
+  in.force_z=1000;in.contact_x=1;
+  ContactWrenchOutput out{};
+  assert(compute_contact_wrench(in,out));
+  assert(near(out.torque_y,-1000));
+  in={};in.force_x=2;in.force_y=3;in.force_z=4;
+  in.contact_x=5;in.contact_y=6;in.contact_z=7;
+  assert(compute_contact_wrench(in,out));
+  assert(near(out.torque_x,3)&&near(out.torque_y,-6)&&near(out.torque_z,3));
+  const auto before=out;
+  in.force_y=std::numeric_limits<double>::infinity();
+  assert(!compute_contact_wrench(in,out));
+  assert(out.torque_y==before.torque_y);
+ }
+ // Reduced 6-DOF chassis step: force, gravity, torque and normalized quaternion.
+ {
+  ChassisRigidBodyState s;
+  ChassisRigidBodyParameters p;
+  p.mass=1000;p.inertia_x=100;p.inertia_y=200;p.inertia_z=300;
+  p.gravity_x=0;p.gravity_y=0;p.gravity_z=0;
+  ContactWrenchOutput w;w.force_x=1000;w.torque_z=300;
+  assert(integrate_chassis_rigid_body(s,p,w,.01));
+  assert(near(s.vx,.01)&&near(s.x,.0001));
+  assert(near(s.wz,.01));
+  const double qn=std::sqrt(s.qx*s.qx+s.qy*s.qy+s.qz*s.qz+s.qw*s.qw);
+  assert(near(qn,1.0));
+  // Zero force under gravity gives the expected semi-implicit displacement.
+  s={};p.gravity_y=-10;w={};
+  assert(integrate_chassis_rigid_body(s,p,w,.01));
+  assert(near(s.vy,-.1)&&near(s.y,-.001));
+  // Invalid timestep and zero inertia must leave the body unchanged.
+  const auto unchanged=s;
+  assert(!integrate_chassis_rigid_body(s,p,w,.1));
+  assert(s.y==unchanged.y&&s.vy==unchanged.vy);
+  p.inertia_z=0;
+  assert(!integrate_chassis_rigid_body(s,p,w,.01));
+  assert(s.y==unchanged.y&&s.vy==unchanged.vy);
+  // Degenerate orientation is rejected atomically.
+  p.inertia_z=300;s.qw=0;s.qx=0;s.qy=0;s.qz=0;
+  assert(!integrate_chassis_rigid_body(s,p,w,.01));
+  assert(s.qw==0&&s.qx==0);
+ }
  // Quasi-static pitch/roll load transfer, sign conventions and wheel-lift reporting.
  {
   VehicleLoadTransferParameters p;
