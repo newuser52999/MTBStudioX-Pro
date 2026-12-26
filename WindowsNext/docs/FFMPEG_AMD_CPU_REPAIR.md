@@ -54,3 +54,18 @@ No main-branch edits, no merges, no model weights, and no user learning data.
 This branch does not change Clone Mode. The archive URL is not guessed or
 invented. Do not publish a release until the owner-hosted source/binary offer,
 Windows runtime tests and Radeon AMF checks are complete.
+
+## Radeon 890M runtime results — 2026-12-26
+
+User-provided Windows runtime evidence:
+- Radeon 890M Graphics, driver 32.0.32031.5009.
+- FFmpeg 9.1 and ffprobe start successfully; the packaged executables expose AMF, libvpl, libx264, libx265 and libaom-av1 encoders and contain no NVIDIA/CUDA markers.
+- CPU H.264 test: PASS.
+- AMD AMF H.264 1280x720, 30 fps, 3-second MP4: PASS; ffprobe reported h264, 1280x720.
+- AMD AMF AV1 1280x720, 30 fps, 3-second MP4: PASS; ffprobe reported av1, 1280x720.
+- AMD AMF HEVC Main / 8-bit NV12 1280x720, 30 fps: PASS; ffprobe reported hevc, 1280x720, yuv420p.
+- AMD AMF HEVC Main10 / P010 10-bit: FAILED to initialise (AMF error 4). Do not claim hardware 10-bit HEVC support on this machine yet. Keep a CPU 10-bit HEVC route available.
+- Earlier AMF H.264 probe using default parameters failed once with AMF error 5; a subsequent real-file H.264 encode succeeded. This indicates the simple verifier probe's configuration is not a reliable capability gate by itself.
+- AV1 and HEVC outputs were checked with ffprobe, so these are actual encoded files rather than encoder-list detection only.
+
+Current device matrix: H.264 AMF PASS; HEVC Main AMF PASS; AV1 AMF PASS; HEVC Main10 AMF NOT VERIFIED / currently failing; CPU H.264 PASS. HEVC Main10 diagnosis is still open and must not block the working CPU fallback or the confirmed hardware codecs.
