@@ -362,6 +362,31 @@ int main(){
   assert(!sample_heightfield(invalid,1,1,sample));
   assert(sample.height==before.height&&sample.normal_x==before.normal_x);
  }
+ // Wheel contact couples terrain height/normal to suspension penetration and load.
+ {
+  const std::array<double,9> heights{{0,2,4,3,5,7,6,8,10}};
+  HeightfieldView field{heights.data(),3,3,0,0,1,1};
+  WheelTerrainContactInput in;
+  in.center_x=.5;in.center_z=.5;in.center_y=2.0;in.wheel_radius=.5;
+  in.vertical_compression_rate=.2;in.suspension_stiffness=1000;in.suspension_damping=100;
+  WheelTerrainContactOutput out{};
+  assert(evaluate_wheel_heightfield_contact(field,in,out));
+  assert(out.contact&&near(out.penetration,1.0)&&near(out.normal_load,1020));
+  assert(out.normal_x<0&&out.normal_y>0&&out.normal_z<0);
+  // Airborne wheel: no contact, no normal load.
+  in.center_y=3.1;
+  assert(evaluate_wheel_heightfield_contact(field,in,out));
+  assert(!out.contact&&out.normal_load==0&&out.penetration==0);
+  // Damping cannot create a negative normal load.
+  in.center_y=2.0;in.vertical_compression_rate=-100;
+  assert(evaluate_wheel_heightfield_contact(field,in,out));
+  assert(out.contact&&out.normal_load==0);
+  // Invalid radius fails without modifying output.
+  const auto before=out;
+  in.wheel_radius=0;
+  assert(!evaluate_wheel_heightfield_contact(field,in,out));
+  assert(out.contact==before.contact&&out.normal_load==before.normal_load);
+ }
  // Quasi-static pitch/roll load transfer, sign conventions and wheel-lift reporting.
  {
   VehicleLoadTransferParameters p;
