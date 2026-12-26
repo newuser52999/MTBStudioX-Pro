@@ -124,10 +124,10 @@ inline bool evaluate_four_corner_suspension(const FourCornerSuspensionParameters
  const double values[]={in.front_left_travel,in.front_right_travel,in.rear_left_travel,in.rear_right_travel,
                         in.front_left_rate,in.front_right_rate,in.rear_left_rate,in.rear_right_rate};
  for(double v:values)if(!std::isfinite(v))return false;
- const auto fl=suspension_force(p.front_left,p.front_left.rest_length-in.front_left_travel,-in.front_left_rate);
- const auto fr=suspension_force(p.front_right,p.front_right.rest_length-in.front_right_travel,-in.front_right_rate);
- const auto rl=suspension_force(p.rear_left,p.rear_left.rest_length-in.rear_left_travel,-in.rear_left_rate);
- const auto rr=suspension_force(p.rear_right,p.rear_right.rest_length-in.rear_right_travel,-in.rear_right_rate);
+ const auto fl=suspension_force(p.front_left,p.front_left.rest_length+in.front_left_travel,in.front_left_rate);
+ const auto fr=suspension_force(p.front_right,p.front_right.rest_length+in.front_right_travel,in.front_right_rate);
+ const auto rl=suspension_force(p.rear_left,p.rear_left.rest_length+in.rear_left_travel,in.rear_left_rate);
+ const auto rr=suspension_force(p.rear_right,p.rear_right.rest_length+in.rear_right_travel,in.rear_right_rate);
  if(!std::isfinite(fl.force_magnitude)||!std::isfinite(fr.force_magnitude)||
     !std::isfinite(rl.force_magnitude)||!std::isfinite(rr.force_magnitude))return false;
  const auto front=anti_roll_pair(p.front_anti_roll,in.front_left_travel,in.front_right_travel,
