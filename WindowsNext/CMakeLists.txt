@@ -868,6 +868,7 @@ if(BUILD_TESTING)
    fighting_stage_runtime
    fixed_step_frame_pacing
    gameplay_frame_timer
+   hybrid_asset_import_guard
    hybrid_asset_pipeline
    hybrid_audio_integration
    hybrid_engine
@@ -1024,7 +1025,7 @@ if(BUILD_TESTING)
    # Reads main.cpp itself to find two controls sharing a command id.
    target_compile_definitions(${test_name}_test PRIVATE "MTB_MAIN_CPP=\"${CMAKE_CURRENT_SOURCE_DIR}/Source/AppShell/main.cpp\"")
   endif()
-  if(test_name STREQUAL "audio_stream_buffer_threads" OR test_name STREQUAL "clone_scene_find_job" OR test_name STREQUAL "clone_scene_preview")
+  if(test_name STREQUAL "audio_stream_buffer_threads" OR test_name STREQUAL "clone_scene_find_job" OR test_name STREQUAL "clone_scene_preview" OR test_name STREQUAL "hybrid_asset_import_guard")
    find_package(Threads REQUIRED)
    target_link_libraries(${test_name}_test PRIVATE Threads::Threads)
   endif()
