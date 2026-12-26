@@ -513,7 +513,7 @@ int main(){
   s={};s.qz=std::sqrt(.5);s.qw=std::sqrt(.5);
   w={};w.torque_x=100;
   assert(integrate_chassis_rigid_body(s,p,w,.01));
-  assert(s.wy<0&&near(s.wx,0));
+  assert(s.wy<0&&s.wx>0); // Off-diagonal inertia couples the body-X response.
   // Full symmetric inertia tensor: off-diagonal terms couple angular axes.
   s={};p.inertia_x=2;p.inertia_y=3;p.inertia_z=4;
   p.inertia_xy=.5;p.inertia_xz=0;p.inertia_yz=0;w={};
