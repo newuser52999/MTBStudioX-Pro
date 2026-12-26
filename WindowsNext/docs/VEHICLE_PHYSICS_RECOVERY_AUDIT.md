@@ -103,3 +103,11 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Tests cover symmetric bump, left/right roll response, swapped-side symmetry, equal/opposite anti-roll cancellation and invalid-input transactional behaviour.
 - This is a reduced scalar vertical model. It is not a full 3D suspension geometry, chassis rigid-body, tyre contact, road surface or vehicle runtime implementation.
 - The repository's WindowsNext fast-build workflow does not include this standalone `integrations/physics/vehicle` suite. The dedicated MSVC runner remains the required Windows check. No MSVC result is claimed until that runner is executed.
+
+## Wheel rotation and braking reference — 2026-12-26
+
+- Added `step_wheel_rotation`, a transactional wheel-spin reference using drive torque, differential torque, tire reaction torque, wheel inertia and timestep.
+- Brake torque opposes the post-drive wheel speed and clamps at zero, avoiding a numerical sign reversal when a brake impulse exceeds the remaining wheel angular momentum.
+- Regression tests cover positive drive, tire reaction opposing drive, forward wheel stopping without reversal, reverse wheel braking, and invalid inertia/brake inputs with unchanged output.
+- This is a single-wheel rotational substep reference. It does not yet model brake temperature/fade, ABS, traction control, torque vectoring, wheel-ground contact coupling or a complete drivetrain.
+- The latest wheel-rotation additions have not yet been run through the standalone GCC/MSVC test suite. Do not count them as passed until the combined test executable succeeds under strict C++17/C++20 and MSVC on Windows.
