@@ -89,38 +89,48 @@ inline bool export_one(const Store& db,const std::string& id,std::string& json) 
     json=out.json();
     return Record{}.parse(json);
 }
-inline bool import_batch(const fs::path& directory,const std::string& domain,
-                         const std::string& bytes,std::istream& answers,std::ostream& preview) {
-    if (directory.empty()||bytes.empty()||bytes.size()>max_bytes) return false;
+inline bool parse_batch(const std::string& bytes,std::vector<Record>& rows) {
+    rows.clear();
+    if (bytes.empty()||bytes.size()>max_bytes) return false;
     std::istringstream lines(bytes);
     std::string line;
-    std::vector<Record> rows;
     std::set<std::string> ids;
     while (std::getline(lines,line)) {
         Record row;
         if (rows.size()>=256||!row.parse(line)||!ids.insert(row.fields.at("id")).second) return false;
         rows.push_back(std::move(row));
     }
+    return !rows.empty();
+}
+inline std::shared_ptr<Store> save_reviewed(const fs::path& directory,const std::string& domain,
+                                            const std::vector<Record>& rows) {
+    if (directory.empty()||rows.empty()||rows.size()>256) return {};
+    const auto path=directory/"knowledge.mtbknowledge";
+    fs::create_directories(directory);
+    const auto lock=directory/".direct-import.lock";
+    if (!fs::create_directory(lock)) return {};
+    struct Unlock { fs::path path; ~Unlock(){std::error_code ec;fs::remove(path,ec);} } unlock{lock};
+    std::shared_ptr<Store> db;
+    const auto state=startup::load_store(path,db);
+    if (state==startup::StoreStatus::Missing) db=std::make_shared<Store>();
+    else if (state!=startup::StoreStatus::Loaded) return {};
+    for (const auto& row:rows) {
+        auto e=row.entry(domain);
+        Entry previous;
+        if (db->copy_by_id(e.id,previous)||!db->upsert(e)) return {};
+    }
+    return db->save_to_file(path)?db:nullptr;
+}
+inline bool import_batch(const fs::path& directory,const std::string& domain,
+                         const std::string& bytes,std::istream& answers,std::ostream& preview) {
+    std::vector<Record> rows;
+    if (directory.empty()||!parse_batch(bytes,rows)) return false;
     for (const auto& row:rows) {
         preview<<row.json()<<"\n";
     }
     preview<<"Import entire batch as unverified references into "<<domain<<"? [y/N] "<<std::flush;
     std::string answer;
     if (!std::getline(answers,answer)||(answer!="y"&&answer!="Y")) return false;
-    const auto path=directory/"knowledge.mtbknowledge";
-    fs::create_directories(directory);
-    const auto lock=directory/".direct-import.lock";
-    if (!fs::create_directory(lock)) return false;
-    struct Unlock { fs::path path; ~Unlock(){std::error_code ec;fs::remove(path,ec);} } unlock{lock};
-    std::shared_ptr<Store> db;
-    const auto state=startup::load_store(path,db);
-    if (state==startup::StoreStatus::Missing) db=std::make_shared<Store>();
-    else if (state!=startup::StoreStatus::Loaded) return false;
-    for (const auto& row:rows) {
-        auto e=row.entry(domain);
-        Entry previous;
-        if (db->copy_by_id(e.id,previous)||!db->upsert(e)) return false;
-    }
-    return db->save_to_file(path);
+    return save_reviewed(directory,domain,rows)!=nullptr;
 }
 } // namespace mtb::ai::direct

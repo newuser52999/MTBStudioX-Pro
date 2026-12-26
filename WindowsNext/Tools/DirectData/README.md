@@ -1,5 +1,9 @@
 # Local AI reference exchange
 
+In Local AI, choose **Import data** and open a UTF-8 JSONL file. Review the entire batch, choose the studio or shared scope, then choose **Import all** or **Cancel**. A connected panel refreshes its references immediately. **Export data** lists direct IDs. Select one, review its contents and use **Save copy** with a new .jsonl filename. Both actions work offline without a model. The panel never syncs to Cloudflare. Keep optional R2 transfers separate and avoid concurrent writers.
+
+## Command line
+
 WindowsNext builds mtb_direct_data with BUILD_TESTING enabled. For a separate build from the repository root, use
 
 ~~~sh
