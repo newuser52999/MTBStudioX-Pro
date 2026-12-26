@@ -457,6 +457,53 @@ inline bool apply_axle_torque_vectoring(const AxleTorqueVectoringInput& in,
  out=next;
  return true;
 }
+struct YawStabilityParameters {
+ double wheelbase=2.7,track_width=1.6,wheel_radius=0.33;
+ double maximum_steer_angle=0.65,maximum_yaw_rate=2.5;
+ double yaw_rate_gain=1800.0,yaw_acceleration_gain=250.0;
+ double maximum_yaw_moment=2500.0;
+};
+struct YawStabilityInput {
+ double vehicle_speed=0.0,steer_angle=0.0;
+ double measured_yaw_rate=0.0,measured_yaw_acceleration=0.0;
+ bool enabled=true;
+};
+struct YawStabilityOutput {
+ double desired_yaw_rate=0.0,yaw_rate_error=0.0;
+ double requested_yaw_moment=0.0,requested_left_torque_delta=0.0;
+};
+// Supervisory yaw-rate controller. It computes a bounded corrective yaw moment
+// and its equivalent left-wheel torque shift. It does not itself actuate brakes
+// or drivetrain; pass the torque request through the traction-bounded vectoring stage.
+inline bool compute_yaw_stability_request(const YawStabilityParameters& p,
+                                          const YawStabilityInput& in,
+                                          YawStabilityOutput& out) noexcept {
+ const double values[]={p.wheelbase,p.track_width,p.wheel_radius,p.maximum_steer_angle,
+  p.maximum_yaw_rate,p.yaw_rate_gain,p.yaw_acceleration_gain,p.maximum_yaw_moment,
+  in.vehicle_speed,in.steer_angle,in.measured_yaw_rate,in.measured_yaw_acceleration};
+ for(double v:values)if(!std::isfinite(v))return false;
+ if(p.wheelbase<=0.0||p.track_width<=0.0||p.wheel_radius<=0.0||
+    p.maximum_steer_angle<=0.0||p.maximum_steer_angle>=1.5707963267948966||
+    p.maximum_yaw_rate<=0.0||p.yaw_rate_gain<0.0||p.yaw_acceleration_gain<0.0||
+    p.maximum_yaw_moment<0.0)return false;
+ YawStabilityOutput next;
+ if(!in.enabled){out=next;return true;}
+ const double steer=std::clamp(in.steer_angle,-p.maximum_steer_angle,p.maximum_steer_angle);
+ const double desired=std::clamp(in.vehicle_speed*std::tan(steer)/p.wheelbase,
+                                 -p.maximum_yaw_rate,p.maximum_yaw_rate);
+ const double error=desired-in.measured_yaw_rate;
+ const double raw=p.yaw_rate_gain*error-p.yaw_acceleration_gain*in.measured_yaw_acceleration;
+ if(!std::isfinite(desired)||!std::isfinite(error)||!std::isfinite(raw))return false;
+ const double moment=std::clamp(raw,-p.maximum_yaw_moment,p.maximum_yaw_moment);
+ const double delta=-moment*p.wheel_radius/p.track_width;
+ if(!std::isfinite(delta))return false;
+ next.desired_yaw_rate=desired;
+ next.yaw_rate_error=error;
+ next.requested_yaw_moment=moment;
+ next.requested_left_torque_delta=delta;
+ out=next;
+ return true;
+}
 struct CenterDifferentialInput {
  double front_left_omega=0.0,front_right_omega=0.0;
  double rear_left_omega=0.0,rear_right_omega=0.0;
