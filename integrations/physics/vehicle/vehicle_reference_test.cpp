@@ -514,6 +514,23 @@ int main(){
   w={};w.torque_x=100;
   assert(integrate_chassis_rigid_body(s,p,w,.01));
   assert(s.wy<0&&near(s.wx,0));
+  // Full symmetric inertia tensor: off-diagonal terms couple angular axes.
+  s={};p.inertia_x=2;p.inertia_y=3;p.inertia_z=4;
+  p.inertia_xy=.5;p.inertia_xz=0;p.inertia_yz=0;w={};
+  s.wx=1;
+  assert(integrate_chassis_rigid_body(s,p,w,.01));
+  assert(near(s.wz,-.00125));
+  // Applied body-Y torque produces X/Y angular acceleration through I^-1.
+  s={};w={};w.torque_y=1;
+  assert(integrate_chassis_rigid_body(s,p,w,.01));
+  assert(near(s.wx,-.0008695652173913043));
+  assert(near(s.wy,.0034782608695652174));
+  // Non-positive-definite inertia is rejected atomically.
+  const auto tensor_before=s;
+  p.inertia_xy=3.0;
+  assert(!integrate_chassis_rigid_body(s,p,w,.01));
+  assert(s.wx==tensor_before.wx&&s.wy==tensor_before.wy&&s.qw==tensor_before.qw);
+  p.inertia_xy=0.5;p.inertia_xz=0;p.inertia_yz=0;
   // Invalid timestep and zero inertia must leave the body unchanged.
   const auto unchanged=s;
   assert(!integrate_chassis_rigid_body(s,p,w,.1));
