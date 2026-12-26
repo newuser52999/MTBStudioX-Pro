@@ -1,6 +1,6 @@
 // Exercise the actual Qt document and project files, including in Release.
-#include "../Source/Editor/clone_video_source.hpp"
-#include "../Source/Editor/clone_windows_self_test.hpp"
+#include "../../Source/Editor/clone_video_source.hpp"
+#include "../../Source/Editor/clone_windows_self_test.hpp"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>

@@ -16,6 +16,7 @@ on:
       - codex/windows-integrated
     paths:
       - 'WindowsNext/Source/**'
+      - 'WindowsNext/Tests/Editor/**'
       - 'WindowsNext/CMakeLists.txt'
       - 'WindowsNext/tools/*cinema*.ps1'
       - 'tools/CinemaSetup/**'
@@ -29,6 +30,7 @@ on:
       - main
     paths:
       - 'WindowsNext/Source/**'
+      - 'WindowsNext/Tests/Editor/**'
       - 'WindowsNext/CMakeLists.txt'
       - 'WindowsNext/tools/*cinema*.ps1'
       - 'tools/CinemaSetup/**'
@@ -76,9 +78,13 @@ jobs:
           arch: win64_msvc2022_64
           cache: true
       - name: Configure (native runtime + optional Qt editor)
-        run: cmake -S WindowsNext -B build-editor -A x64 -DBUILD_TESTING=OFF -DMTB_BUILD_QT_EDITOR=ON -DMTB_BUILD_AV_PROBE=ON "-DMTB_BUILD_VERSION=${{ steps.version.outputs.version }}" "-DMTB_BUILD_COMMIT=${{ github.sha }}"
+        run: cmake -S WindowsNext -B build-editor -A x64 -DBUILD_TESTING=ON -DMTB_BUILD_QT_EDITOR=ON -DMTB_BUILD_AV_PROBE=ON "-DMTB_BUILD_VERSION=${{ steps.version.outputs.version }}" "-DMTB_BUILD_COMMIT=${{ github.sha }}"
       - name: Build editor and native runtime
         run: cmake --build build-editor --config Release --parallel --target mtbstudiox_editor mtbstudiox_pro
+      - name: Build Clone Mode document tests
+        run: cmake --build build-editor --config Release --parallel --target editor_clone_test
+      - name: Verify Clone Mode before packaging
+        run: ctest --test-dir build-editor -C Release --no-tests=error --output-on-failure -R '^editor_clone_test$'
       - name: Check Qt is linked dynamically (LGPL)
         shell: pwsh
         run: |

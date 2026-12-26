@@ -89,7 +89,7 @@ if(WIN32)
 endif()
 
 if(BUILD_TESTING)
- add_executable(editor_clone_test ../../Tests/editor_clone_test.cpp editor_document.cpp editor_document.hpp)
+ add_executable(editor_clone_test ../../Tests/Editor/editor_clone_test.cpp editor_document.cpp editor_document.hpp)
  set_target_properties(editor_clone_test PROPERTIES AUTOMOC ON)
  target_compile_definitions(editor_clone_test PRIVATE QT_NO_KEYWORDS)
  target_link_libraries(editor_clone_test PRIVATE Qt6::Widgets mtb_character_generation)
