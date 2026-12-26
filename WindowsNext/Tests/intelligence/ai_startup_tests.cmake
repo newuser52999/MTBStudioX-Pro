@@ -69,3 +69,6 @@ add_test(NAME ai_radeon_uma_test COMMAND ai_radeon_uma_test)
 if(NOT TARGET mtb_direct_data)
   add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../Tools/DirectData" "${CMAKE_CURRENT_BINARY_DIR}/DirectData")
 endif()
+# The Windows smoke job builds a fixed list including ai_startup_test
+# before running every registered test, including the CLI round trip.
+add_dependencies(ai_startup_test mtb_direct_data ai_direct_data_test)
