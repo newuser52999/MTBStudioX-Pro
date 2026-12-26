@@ -103,5 +103,23 @@ int main(){
  const Sphere offset_small{{1,0,0},1,{}};
  const double remote=std::ldexp(1.0,54);
  if(!intersect({{-remote,0,0},{1,0,0}},offset_small,0,2*remote,h)||h.t!=remote||h.normal.x!=-1)return 35;
+ // Power-of-two ray reparameterization must not change hit geometry.
+ for(int e=-1022;e<=1021;++e){
+  const double speed=std::ldexp(1.0,e),t=std::ldexp(1.0,-e);
+  if(!intersect({{0,0,0},{speed,0,0}},s,0,maximum,h)||h.t!=t||h.point.x!=1||h.normal.x!=1)return 36;
+  if(!intersect({{-2,0,0},{speed,0,0}},s,0,maximum,h)||h.t!=t||h.point.x!=-1||h.normal.x!=-1)return 37;
+  if(!intersect({{-2,0,0},{speed,0,0}},s,std::nextafter(t,maximum),maximum,h)||h.t!=3*t||h.point.x!=1)return 38;
+  if(!intersect({{0,0,0},{3*speed,4*speed,0}},diagonal_sphere,0,maximum,h)||h.t!=t||h.point.x!=3||h.point.y!=4||std::abs(h.normal.x-0.6)>1e-15)return 39;
+  if(intersect({{0,2,0},{speed,0,0}},s,0,maximum,h))return 40;
+  if(intersect({{0,0,0},{speed,0,0}},s,0,std::nextafter(t,0.0),h))return 41;
+ }
+ h.t=42;
+ if(intersect({{0,0,0},{std::numeric_limits<double>::denorm_min(),0,0}},s,0,maximum,h)||h.t!=42)return 42;
+ if(intersect({{0,0,0},{std::numeric_limits<double>::infinity(),0,0}},s,0,maximum,h)||h.t!=42)return 43;
+ const Sphere tiny_sphere{{0,0,0},std::ldexp(1.0,-500),{}};
+ const double huge_speed=std::ldexp(1.0,1023);
+ if(intersect({{0,0,0},{huge_speed,0,0}},tiny_sphere,0,maximum,h)||h.t!=42)return 44;
+ if(!intersect({{0,0,0},{huge_speed,0,0}},s,0,maximum,h)||h.t!=std::ldexp(1.0,-1023)||h.point.x!=1||h.normal.x!=1)return 45;
+ if(!intersect({{1,0,0},{huge_speed,0,0}},s,0,maximum,h)||h.t!=0||h.normal.x!=1)return 46;
  return 0;
 }

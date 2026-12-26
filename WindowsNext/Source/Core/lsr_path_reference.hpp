@@ -32,7 +32,20 @@ struct Hit {double t=0;Vec3 point,normal;Material material;};
 inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double far_t,Hit& hit){
  if(!(sphere.radius>0)||!(far_t>near_t))return false;
  Vec3 oc=ray.origin-sphere.center;
- double a=dot(ray.direction,ray.direction),b=dot(oc,ray.direction);
+ Vec3 direction=ray.direction;
+ double a=dot(direction,direction);
+ int direction_exponent=0;
+ // Reparameterize only when squaring the finite direction is outside
+ // the normal double range. Keep both roots in the original ray units.
+ if(!std::isnormal(a)){
+  if(!std::isfinite(direction.x)||!std::isfinite(direction.y)||!std::isfinite(direction.z))return false;
+  const double magnitude=(std::max)({std::abs(direction.x),std::abs(direction.y),std::abs(direction.z)});
+  if(!(magnitude>0))return false;
+  std::frexp(magnitude,&direction_exponent);
+  direction={std::scalbn(direction.x,-direction_exponent),std::scalbn(direction.y,-direction_exponent),std::scalbn(direction.z,-direction_exponent)};
+  a=dot(direction,direction);
+ }
+ double b=dot(oc,direction);
  // Factor the largest coordinate's difference of squares before summing
  // the remaining squares, preserving small offsets near the sphere surface.
  Vec3 absolute{std::abs(oc.x),std::abs(oc.y),std::abs(oc.z)};
@@ -52,7 +65,7 @@ inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double f
  if(std::abs(discriminant)<=0.125*((std::max)(b*b,std::abs(ac)))){
   const int half=exponent/2;
   const auto scaled=[](Vec3 v,int e){return Vec3{std::scalbn(v.x,e),std::scalbn(v.y,e),std::scalbn(v.z,e)};};
-  const Vec3 o=scaled(oc,-half),d=scaled(ray.direction,half-exponent);
+  const Vec3 o=scaled(oc,-half),d=scaled(direction,half-exponent);
   const auto diff_product=[](double x,double y,double z,double w){
    const double zw=z*w;return std::fma(x,y,-zw)+std::fma(-z,w,zw);
   };
@@ -70,6 +83,15 @@ inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double f
  if(sd<=0.5*std::abs(b)){const double center=-b/a,delta=sd/a;t0=center-delta;t1=center+delta;}
  else{t0=q==0?-b/a:q/a;t1=q==0?t0:c/q;}
  if(t1<t0)std::swap(t0,t1);
+ if(direction_exponent!=0){
+  const auto original_t=[&](double root){
+   const double t=std::scalbn(root,-direction_exponent);
+   // A nonzero root that cannot even be represented as a nonzero double
+   // is not a valid zero-distance intersection.
+   return t==0&&root!=0?std::numeric_limits<double>::quiet_NaN():t;
+  };
+  t0=original_t(t0);t1=original_t(t1);
+ }
  const auto valid=[&](double t){return std::isfinite(t)&&t>=near_t&&t<=far_t;};
  double t=valid(t0)?t0:t1;
  if(!valid(t))return false;
