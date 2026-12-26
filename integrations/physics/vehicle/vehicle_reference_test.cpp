@@ -29,6 +29,29 @@ int main(){
  assert(!std::isfinite(relax_slip(0,1,1,0,.01)));
  assert(!std::isfinite(combined_slip_force(0,0,p,-1,.9).longitudinal));
  assert(!std::isfinite(suspension_force({-1,1,1},1,0).force_magnitude));
+ // Torque vectoring produces requested yaw moment while conserving axle torque.
+ {
+  TorqueVectoringOutput out{};
+  assert(split_axle_torque_for_yaw(400.0,600.0,.32,1.6,500.0,out));
+  assert(near(out.left_wheel_torque+out.right_wheel_torque,400.0));
+  assert(near(out.achieved_yaw_moment,600.0));
+  assert(out.right_wheel_torque>out.left_wheel_torque&&!out.saturated);
+  // Negative yaw reverses the differential split without changing axle sum.
+  assert(split_axle_torque_for_yaw(400.0,-600.0,.32,1.6,500.0,out));
+  assert(out.left_wheel_torque>out.right_wheel_torque);
+  assert(near(out.left_wheel_torque+out.right_wheel_torque,400.0));
+  // Saturation preserves total axle torque and reports the achieved yaw.
+  assert(split_axle_torque_for_yaw(800.0,2000.0,.32,1.6,500.0,out));
+  assert(out.saturated&&near(out.left_wheel_torque,300.0)&&near(out.right_wheel_torque,500.0));
+  assert(near(out.left_wheel_torque+out.right_wheel_torque,800.0));
+  assert(std::abs(out.achieved_yaw_moment)<2000.0);
+  // Base torque beyond the per-wheel limit is rejected transactionally.
+  const auto before=out;
+  assert(!split_axle_torque_for_yaw(1200.0,0.0,.32,1.6,500.0,out));
+  assert(out.left_wheel_torque==before.left_wheel_torque&&out.right_wheel_torque==before.right_wheel_torque);
+  assert(!split_axle_torque_for_yaw(100.0,100.0,0.0,1.6,500.0,out));
+  assert(out.left_wheel_torque==before.left_wheel_torque&&out.right_wheel_torque==before.right_wheel_torque);
+ }
  // Per-wheel ABS/traction supervisory modulation with hysteresis and bounded outputs.
  {
   WheelAssistParameters p;p.abs_slip_threshold=.18;p.traction_slip_threshold=.16;
