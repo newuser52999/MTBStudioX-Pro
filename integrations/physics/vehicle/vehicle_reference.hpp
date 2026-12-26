@@ -98,6 +98,31 @@ inline AntiRollResult anti_roll_pair(const AntiRollParameters& p,
  if(!std::isfinite(force))return {bad,bad};
  return {-force,force};
 }
+struct WheelRotationInput {
+ double omega=0.0,inertia=1.0,drive_torque=0.0,brake_torque=0.0;
+ double tire_reaction_torque=0.0,differential_torque=0.0,dt=0.0;
+};
+struct WheelRotationOutput { double omega=0.0,net_axle_torque=0.0; };
+// Semi-implicit wheel-spin update. Brake torque opposes the post-drive spin
+// and is clamped at zero, so braking cannot numerically reverse wheel rotation.
+inline bool step_wheel_rotation(const WheelRotationInput& in,WheelRotationOutput& out) noexcept {
+ if(!std::isfinite(in.omega)||!std::isfinite(in.inertia)||in.inertia<=0.0||
+    !std::isfinite(in.drive_torque)||!finite_nonnegative(in.brake_torque)||
+    !std::isfinite(in.tire_reaction_torque)||!std::isfinite(in.differential_torque)||
+    !std::isfinite(in.dt)||in.dt<0.0)return false;
+ const double axle=in.drive_torque+in.differential_torque-in.tire_reaction_torque;
+ if(!std::isfinite(axle))return false;
+ const double driven=in.omega+(axle/in.inertia)*in.dt;
+ if(!std::isfinite(driven))return false;
+ const double brake_delta=(in.brake_torque/in.inertia)*in.dt;
+ if(!std::isfinite(brake_delta))return false;
+ double next=driven;
+ if(driven>0.0)next=std::max(0.0,driven-brake_delta);
+ else if(driven<0.0)next=std::min(0.0,driven+brake_delta);
+ if(!std::isfinite(next))return false;
+ out={next,axle};
+ return true;
+}
 inline SuspensionResult suspension_force(const SuspensionParameters& p,double length,double relative_speed) noexcept;
 struct FourCornerSuspensionParameters {
  SuspensionParameters front_left{},front_right{},rear_left{},rear_right{};
