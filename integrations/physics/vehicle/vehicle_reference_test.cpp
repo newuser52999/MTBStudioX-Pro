@@ -169,6 +169,15 @@ int main(){
   in.normal_load[0]=0;in.requested_torque=100;
   assert(allocate_traction_limited_torque(in,out));
   assert(out.wheel_torque[0]==0&&near(out.delivered_torque,100));
+  // Zero-preference wheels are deliberately excluded from allocatable capacity.
+  in.normal_load={{1000,1000,1000,1000}};
+  in.friction_coefficient={{1,1,1,1}};
+  in.preferred_share={{1,0,0,0}};
+  in.requested_torque=600;
+  assert(allocate_traction_limited_torque(in,out));
+  assert(near(out.wheel_torque[0],500));
+  assert(out.wheel_torque[1]==0&&out.wheel_torque[2]==0&&out.wheel_torque[3]==0);
+  assert(near(out.unmet_torque,100));
   // Invalid shares and all-zero shares fail without changing output.
   const auto before=out;
   in.preferred_share={{0,0,0,0}};
