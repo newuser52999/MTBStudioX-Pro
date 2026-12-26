@@ -56,6 +56,42 @@ int main(){
   assert(!distribute_drive_torque(DriveLayout::FrontWheelDrive,input,drive));
   assert(drive.front_axle==before.front_axle&&drive.rear_axle==before.rear_axle);
  }
+ // Four-wheel traction allocator respects each tire's capacity and reports unmet torque.
+ {
+  FourWheelTractionInput in;
+  in.requested_torque=1000;in.wheel_radius=.5;
+  in.normal_load={{1000,1000,500,500}};
+  in.friction_coefficient={{1.0,.5,1.0,.5}};
+  in.preferred_share={{.25,.25,.25,.25}};
+  FourWheelTractionOutput out{};
+  assert(allocate_traction_limited_torque(in,out));
+  const double caps[]={500,250,250,125};
+  for(std::size_t i=0;i<4;++i)assert(out.wheel_torque[i]<=caps[i]+1e-10);
+  assert(near(out.delivered_torque,1000));
+  assert(near(out.unmet_torque,0));
+  // Capacity-limited demand is capped and explicitly reported.
+  in.requested_torque=2000;
+  assert(allocate_traction_limited_torque(in,out));
+  assert(near(out.delivered_torque,1125));
+  assert(near(out.unmet_torque,875));
+  // Negative engine braking torque keeps its sign.
+  in.requested_torque=-600;
+  assert(allocate_traction_limited_torque(in,out));
+  assert(out.delivered_torque<0&&near(out.delivered_torque,-600));
+  for(double x:out.wheel_torque)assert(x<=0);
+  // A zero-capacity wheel receives no torque; other wheels take available demand.
+  in.normal_load[0]=0;in.requested_torque=100;
+  assert(allocate_traction_limited_torque(in,out));
+  assert(out.wheel_torque[0]==0&&near(out.delivered_torque,100));
+  // Invalid shares and all-zero shares fail without changing output.
+  const auto before=out;
+  in.preferred_share={{0,0,0,0}};
+  assert(!allocate_traction_limited_torque(in,out));
+  assert(out.delivered_torque==before.delivered_torque&&out.unmet_torque==before.unmet_torque);
+  in.preferred_share={{.25,.25,.25,.25}};in.normal_load[1]=-1;
+  assert(!allocate_traction_limited_torque(in,out));
+  assert(out.delivered_torque==before.delivered_torque);
+ }
  // Center differential transfers torque toward the slower axle, preserving total torque.
  {
   CenterDifferentialOutput out{99,99,99};
