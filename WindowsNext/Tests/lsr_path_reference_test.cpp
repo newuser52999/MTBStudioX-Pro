@@ -1,5 +1,6 @@
 #include "../Source/Core/lsr_path_reference.hpp"
 #include <cmath>
+#include <random>
 #include <vector>
 int main(){
  using namespace mtb::lsr;
@@ -18,5 +19,65 @@ int main(){
  if(c.x!=d.x||c.y!=d.y||c.z!=d.z)return 6;
  auto miss=intersect({{0,0,0},{0,0,0}},scene[0],0,100,h);
  if(miss)return 7;
+ const Sphere s{{0,0,0},1,{}};
+ if(!intersect({{-2,1,0},{1,0,0}},s,0,10,h)||std::abs(h.t-2)>1e-12)return 8;
+ if(!intersect({{0,0,0},{2,0,0}},s,0,10,h)||std::abs(h.t-0.5)>1e-12)return 9;
+ if(!intersect({{-3,0,0},{1,0,0}},s,3,10,h)||std::abs(h.t-4)>1e-12)return 10;
+ const double nan=std::numeric_limits<double>::quiet_NaN();
+ if(intersect({{nan,0,0},{1,0,0}},s,0,10,h))return 11;
+ if(intersect({{-3,0,0},{nan,0,0}},s,0,10,h))return 12;
+ if(intersect({{-3,0,0},{1,0,0}},s,nan,10,h))return 13;
+ if(intersect({{-2,1.0001,0},{1,0,0}},s,0,10,h))return 14;
+ // The coefficient c loses the radius and transverse offset at this distance.
+ if(!intersect({{-1e8,0,0},{1,0,0}},s,0,2e8,h)||h.t!=99999999.0||h.normal.x!=-1)return 15;
+ if(!intersect({{-1e8,1,0},{1,0,0}},s,0,2e8,h)||h.t!=1e8||h.normal.y!=1)return 16;
+ if(intersect({{-1e8,1.0001,0},{1,0,0}},s,0,2e8,h))return 17;
+ if(!intersect({{-1e8,0,0},{2,0,0}},s,5e7,1e8,h)||h.t!=50000000.5||h.normal.x!=1)return 18;
+ if(!intersect({{0,-1e8,0.6},{0,1,0}},s,0,2e8,h)||std::abs(h.t-(1e8-0.8))>2e-8)return 19;
+ const Sphere large{{0,0,0},2048,{}};
+ if(!intersect({{-2048,10.24,0},{0.03125,0,0}},large,0,200000,h)||std::abs(h.t-0.8192051200640009)>1e-13)return 20;
+ // Independent axis-aligned analytic reference; not a universal error bound.
+ std::mt19937_64 random(26);
+ for(unsigned i=0;i<100000;++i){
+  const double radius=std::ldexp(1.0,int(random()%41)-20),speed=std::ldexp(1.0,int(random()%41)-20);
+  const double distance=radius*std::ldexp(1.0,int(random()%27));
+  const double factor=double(random()%2001)/1000.0,y=radius*factor;
+  const Sphere sphere{{0,0,0},radius,{}};
+  const bool found=intersect({{-distance,y,0},{speed,0,0}},sphere,0,3*distance/speed,h);
+  if(found!=(factor<=1.0))return 21;
+  if(found){
+   const long double d0=distance,r=radius,yy=y,sp=speed;
+   const long double expected=(((d0-r)*(d0+r)+yy*yy)/(d0+std::sqrt(r*r-yy*yy)))/sp;
+   if(std::abs(static_cast<long double>(h.t)-expected)>1e-13L*(1+std::abs(expected)))return 22;
+  }
+ }
+ // Normalization must preserve direction even when squaring over/underflows.
+ const double inv_sqrt14=1/std::sqrt(14.0);
+ const auto direction_ok=[&](Vec3 v){
+  return std::abs(v.x-inv_sqrt14)<1e-15&&std::abs(v.y+2*inv_sqrt14)<1e-15&&std::abs(v.z-3*inv_sqrt14)<1e-15;
+ };
+ for(int e=-1074;e<=1021;++e){
+  const double k=std::ldexp(1.0,e);
+  if(!direction_ok(unit({k,-2*k,3*k})))return 23;
+ }
+ const double maximum=std::numeric_limits<double>::max();
+ const auto diagonal=unit({maximum,maximum,maximum});
+ if(std::abs(dot(diagonal,diagonal)-1)>1e-15||std::abs(diagonal.x-1/std::sqrt(3.0))>1e-15)return 24;
+ for(const Vec3 invalid: {Vec3{},Vec3{nan,1,2},Vec3{1,std::numeric_limits<double>::infinity(),2}}){
+  const auto fallback=unit(invalid);
+  if(fallback.x!=0||fallback.y!=0||fallback.z!=1)return 25;
+ }
+ Rng extreme_rng(23);
+ for(unsigned i=0;i<1000;++i){
+  const auto sample=cosine_hemisphere({maximum,0,0},extreme_rng);
+  if(!(sample.x>=0)||std::abs(dot(sample,sample)-1)>1e-14)return 26;
+ }
+ // Exact non-axis-aligned diameter: separating the midpoint and radius
+ // avoids rounding the numerator before division at distant origins.
+ const Sphere diagonal_sphere{{0,0,0},5,{}};
+ const double distance=std::ldexp(1.0,49);
+ const Ray diagonal_ray{{-3*distance,-4*distance,0},{3,4,0}};
+ if(!intersect(diagonal_ray,diagonal_sphere,0,2*distance,h)||h.t!=distance-1||h.point.x!=-3||h.point.y!=-4)return 27;
+ if(!intersect(diagonal_ray,diagonal_sphere,distance,2*distance,h)||h.t!=distance+1||h.point.x!=3||h.point.y!=4)return 28;
  return 0;
 }

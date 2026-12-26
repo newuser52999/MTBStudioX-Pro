@@ -37,8 +37,10 @@ inline bool advance_binding(SpriteBinding& binding,Playback& playback,double del
  std::uint64_t duration=0;
  for(const auto& f:binding.atlas->frames)if(f.facing==binding.facing)duration+=f.duration_ms;
  if(!duration||!playback.tick(delta,static_cast<double>(duration)))return false;
- const auto time=static_cast<std::uint64_t>(playback.time_ms());
- binding.time_ms=time>=duration?duration-1:time;
+ // Atlas limits bound duration below 2^46, exactly representable as double.
+ // Clamp before narrowing: paused restored playback can exceed UINT64_MAX.
+ const double time=playback.time_ms();
+ binding.time_ms=time>=static_cast<double>(duration)?duration-1:static_cast<std::uint64_t>(time);
  return true;
 }
 }
