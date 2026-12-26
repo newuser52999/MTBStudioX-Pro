@@ -1,0 +1,46 @@
+# Vehicle Physics Recovery Audit — 2026-12-26
+
+## Status
+
+**Recovered design source; not an integrated engine.** This audit is intentionally documentation-only. No vehicle runtime, CMake registration, shader dispatch, or build integration is claimed.
+
+## Source evidence
+
+- `README.md` at main commit `dabbd837e0304ce19628c711a0babcb6290cfc9e` contains a GLSL 4.30 compute-shader listing titled "12,000 Hz 3D Sparse-Graph Vehicle Physics Compute Shader".
+- The listing describes sparse-graph chassis/suspension nodes, anti-roll bars, wheel/tire state, transient longitudinal/lateral slip relaxation, combined-slip Pacejka forces, a viscous rear LSD, wheel spin and a ground-plane contact.
+- `BUILD_CHECKLIST.md` at commit `32f10facf496d25d766c4438237ebc902d6e97c4` explicitly records AAA Racing as planned with no engine in Core, and MTBX cloth/soft-body/vehicle physics as incomplete.
+- The current Core tree search did not find a dedicated vehicle runtime, Pacejka implementation, suspension solver or vehicle test suite.
+
+## High-risk correctness findings in the recovered shader
+
+1. **Tire-buffer read/write race in LSD coupling.** Each hub invocation updates its own `tires[t].spinOmega`, while rear-left/right invocations read the counterpart's `spinOmega` during the same dispatch. There is no dispatch-wide barrier, so the result can depend on scheduling. Split into immutable input and output tire buffers, or use separate dispatches with explicit barriers.
+2. **Unvalidated CSR indices.** `edgeOffsets[idx]`, `edgeOffsets[idx+1]`, and `edges[e].neighborIdx` are trusted. The host must validate monotonic offsets, final edge count, and every neighbour index before dispatch.
+3. **Unvalidated tire and anti-roll indices.** Hub/chassis node references and rear LSD tire indices need host-side range and ownership checks before GPU execution.
+4. **Non-finite inputs can poison state.** NaN inverse mass bypasses the `invMass <= 0` pinned check; invalid quaternion, dt, stiffness, damping, relaxation length, inertia or tire coefficients can propagate NaN/Inf. Add finite/range validation and a deterministic safe fallback.
+5. **XPBD compliance scaling.** `edge.compliance / (u_dt*u_dt)` requires a strictly positive finite dt and bounded compliance; the current shader assumes this.
+6. **Integration rate is not an accuracy guarantee.** A nominal 12 kHz shader step does not establish stability, deterministic results, or 120 Hz gameplay equivalence. Keep the approved 120 Hz gameplay clock and treat substeps as an internal solver detail.
+7. **Ground/contact simplification.** A single ground-height plane is not a general road surface, terrain, curb, bank, ramp or multi-contact collision solution.
+
+## Required recovery plan
+
+1. Extract the README shader into a dedicated, versioned source file only after preserving the original source hash and license/provenance.
+2. Define a CPU reference model for a single wheel, axle, suspension pair and complete vehicle.
+3. Split tire state into read-only input and write-only output; make LSD coupling a deterministic second pass.
+4. Validate CSR topology and all indices before dispatch; reject malformed buffers without partial state writes.
+5. Add CPU tests for spring-damper energy behaviour, anti-roll symmetry, Pacejka sign/saturation, combined-slip friction ellipse, relaxation ODE convergence, brake/drive torque signs, LSD equalisation and quaternion normalisation.
+6. Add seeded scale/edge tests and long-duration stability tests; compare CPU and GPU with documented tolerances.
+7. Only then add optional compute backend dispatch and a CPU fallback adapter. Do not wire to the application or protected build files in this recovery pass.
+
+## Acceptance gates
+
+- C++20 CPU reference tests pass under MSVC `/W4 /WX`.
+- Shader compiles with the selected supported compiler and target profile.
+- No out-of-range GPU buffer access under validation.
+- Deterministic CPU reference results across repeated runs.
+- GPU comparison reports max absolute and relative error, including edge cases.
+- 120 Hz gameplay replay parity and rollback tests pass.
+- No claim of AAA Racing integration until runtime, editor selection, save/load and export tests pass.
+
+## Scope and privacy
+
+This report adds no runtime code, model weights, user data, or external assets. It does not modify `main`, root/WindowsNext CMake, CI, Editor or AppShell. Work is isolated on `codex/vehicle-physics-recovery-audit-20261226`.
