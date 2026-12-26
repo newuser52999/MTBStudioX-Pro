@@ -1,6 +1,7 @@
 #include "../Source/Core/stage_physics_basic.hpp"
 #include "../Source/Core/platformer_physics_character.hpp"
 #include <cmath>
+#include <limits>
 using namespace mtb;
 
 // One 60 Hz frame: controller, world step, then collision response.
@@ -92,6 +93,25 @@ int main(){
         {-1e-18,0,1e-18,1e-18},{1e-18,0,1e-18,1e-18},1.0/60.0,micro_result)||
         !micro_result.hit_right||std::abs(micro_result.bounds.x-(-5e-19))>1e-32)return 32;
     if(!bridge.unregister_character(11))return 33;
+
+    // Sweep collision edge arithmetic over 281 decimal scales without a fixed-unit epsilon.
+    if(!bridge.register_character({12,0,0,0,0}))return 34;
+    for(int exponent=-140;exponent<=140;++exponent){
+        const double scale=std::pow(10.0,static_cast<double>(exponent));
+        stage::InteractiveStage scaled_world;
+        stage::InteractiveObject scaled_wall;
+        scaled_wall.visual.id=902;
+        scaled_wall.visual.bounds={0.5*scale,-scale,scale,3.0*scale};
+        if(!scaled_world.add(scaled_wall))return 35;
+        const stage::scene2d::Bounds from{-scale,0,scale,scale};
+        const stage::scene2d::Bounds desired{scale,0,scale,scale};
+        stage::PhysicsBridge::CharacterResolution scaled_result;
+        if(!bridge.resolve_character_motion(scaled_world,12,from,desired,1.0/60.0,scaled_result)||
+           !scaled_result.hit_right||
+           std::abs(scaled_result.bounds.x+0.5*scale)>32.0*std::numeric_limits<double>::epsilon()*scale)
+            return 36;
+    }
+    if(!bridge.unregister_character(12))return 37;
 
     bridge.reset();
     if(physics.size()!=0)return 15;
