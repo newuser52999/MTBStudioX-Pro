@@ -136,13 +136,6 @@ public:
                     std::vector<std::uint64_t>& result) const {
         if (!node(start) || !node(destination)) return false;
         if (start==destination) { result={start}; return true; }
-        std::unordered_map<std::uint64_t,std::vector<std::pair<std::uint64_t,double>>> graph;
-        for (const auto& link:roads_) {
-            const double cost=link.length/link.speed_limit;
-            if (!std::isfinite(cost)) continue;
-            graph[link.from].push_back({link.to,cost});
-            if (link.bidirectional) graph[link.to].push_back({link.from,cost});
-        }
         using QueueEntry=std::pair<double,std::uint64_t>;
         std::priority_queue<QueueEntry,std::vector<QueueEntry>,std::greater<QueueEntry>> pending;
         std::unordered_map<std::uint64_t,double> distance;
@@ -154,16 +147,21 @@ public:
             const auto known=distance.find(current.second);
             if (known==distance.end() || current.first>known->second) continue;
             if (current.second==destination) break;
-            const auto adjacent=graph.find(current.second);
-            if (adjacent==graph.end()) continue;
-            for (const auto& edge:adjacent->second) {
-                const double candidate=current.first+edge.second;
+            // The existing directed road index already stores adjacency sorted by
+            // (from,to). Visit only outgoing roads of each settled vertex; do not
+            // allocate and rebuild a second copy of the whole graph per query.
+            for (auto edge=road_place(current.second,0);
+                 edge!=road_index_.end() && edge->from==current.second; ++edge) {
+                const auto& link=roads_[edge->index];
+                const double cost=link.length/link.speed_limit;
+                if (!std::isfinite(cost)) continue;
+                const double candidate=current.first+cost;
                 if (!std::isfinite(candidate)) continue;
-                const auto old=distance.find(edge.first);
+                const auto old=distance.find(edge->to);
                 if (old==distance.end() || candidate<old->second) {
-                    distance[edge.first]=candidate;
-                    previous[edge.first]=current.second;
-                    pending.push({candidate,edge.first});
+                    distance[edge->to]=candidate;
+                    previous[edge->to]=current.second;
+                    pending.push({candidate,edge->to});
                 }
             }
         }

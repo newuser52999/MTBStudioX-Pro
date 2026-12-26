@@ -1,5 +1,7 @@
 #include "../Source/Core/transport_world.hpp"
 #include <cmath>
+#include <array>
+#include <limits>
 int main() {
     using namespace mtb::transport;
     TransportWorld world;
@@ -43,5 +45,51 @@ int main() {
         !grid.vehicles()[0].active) return 21;
     copy.remove_arrived(2,3);
     if (copy.vehicles().size()!=1 || copy.vehicles()[0].id!=1) return 22;
+    // Compare all source/destination pairs against independent Floyd-Warshall
+    // on a deterministic graph with ties, one-way edges and disconnected nodes.
+    constexpr std::size_t n=32;
+    constexpr unsigned inf=1000000;
+    std::array<std::array<unsigned,n>,n> direct{}, shortest{};
+    TransportWorld routing;
+    for (std::size_t i=0;i<n;++i) {
+        direct[i].fill(inf); direct[i][i]=0;
+        if (!routing.add_node({1000+3*i,0,0,0})) return 23;
+    }
+    std::uint64_t road_id=1;
+    for (std::size_t i=0;i<n;++i) for (std::size_t j=i+1;j<n;++j) {
+        if (i>=28 || j>=28 || (i*17+j*13)%7>1) continue;
+        const unsigned cost=1+static_cast<unsigned>((i*11+j*5)%9);
+        const bool both=(i+j)%3==0;
+        if (!routing.add_road({road_id++,1000+3*i,1000+3*j,double(cost),1,1,both})) return 24;
+        direct[i][j]=cost;
+        if (both) direct[j][i]=cost;
+    }
+    shortest=direct;
+    for (std::size_t k=0;k<n;++k) for (std::size_t i=0;i<n;++i)
+        for (std::size_t j=0;j<n;++j)
+            shortest[i][j]=std::min(shortest[i][j],shortest[i][k]+shortest[k][j]);
+    for (std::size_t i=0;i<n;++i) for (std::size_t j=0;j<n;++j) {
+        std::vector<std::uint64_t> path{999};
+        const bool found=routing.find_route(1000+3*i,1000+3*j,path);
+        if (found!=(shortest[i][j]!=inf)) return 25;
+        if (!found) { if (path!=std::vector<std::uint64_t>{999}) return 26; continue; }
+        if (path.empty() || path.size()>n || path.front()!=1000+3*i || path.back()!=1000+3*j) return 27;
+        unsigned cost=0;
+        for (std::size_t k=1;k<path.size();++k) {
+            const auto from=(path[k-1]-1000)/3, to=(path[k]-1000)/3;
+            if (from>=n || to>=n || direct[from][to]==inf) return 28;
+            cost+=direct[from][to];
+        }
+        if (cost!=shortest[i][j]) return 29;
+    }
+    TransportWorld ties;
+    for (std::uint64_t id : {4ULL,3ULL,2ULL,1ULL,5ULL}) if (!ties.add_node({id,0,0,0})) return 30;
+    if (!ties.add_road({1,1,3,1,1,1,false}) || !ties.add_road({2,3,4,1,1,1,false}) ||
+        !ties.add_road({3,1,2,1,1,1,false}) || !ties.add_road({4,2,4,1,1,1,false}) ||
+        !ties.add_road({5,1,5,(std::numeric_limits<double>::max)(),.5,1,false})) return 31;
+    if (!ties.find_route(1,4,planned) || planned!=std::vector<std::uint64_t>{1,2,4}) return 32;
+    if (ties.find_route(1,5,planned) || planned!=std::vector<std::uint64_t>{1,2,4}) return 33;
+    if (!ties.add_road({6,4,5,1,1,1,false}) || !ties.find_route(1,5,planned) ||
+        planned!=std::vector<std::uint64_t>{1,2,4,5}) return 34;
     return 0;
 }
