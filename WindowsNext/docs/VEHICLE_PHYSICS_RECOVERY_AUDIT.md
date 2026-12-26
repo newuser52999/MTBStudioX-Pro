@@ -130,3 +130,12 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Regression cases cover FWD, RWD, 35:65 AWD, asymmetric left/right splits, negative torque conservation and invalid inputs.
 - This is torque distribution only. It is not a transmission/gearbox, clutch, engine map, centre differential dynamics, traction control, torque vectoring or full drivetrain integration.
 - The complete combined reference suite (including the newest drivetrain additions) has not yet been executed. The supplied standalone MSVC C++17/C++20 runner must be run on the user's Windows PC; do not count the application fast-build workflow as proof of this independent suite.
+
+## ABS and traction-control reference — 2026-12-26
+
+- Added a stateless, deterministic supervisory limiter that calculates signed longitudinal slip and scales requested brake torque (ABS) and drive torque (traction control) using configurable start/full intervention thresholds.
+- Slip is direction-aware for forward and reverse travel; reference speed is bounded away from zero to avoid division instability at low speed.
+- Output scales are clamped to [0, 1]. The function validates all parameters and commits output only after successful finite calculations.
+- Regression tests cover free rolling, ABS intervention, traction intervention, full intervention, reverse-direction braking/drive, and invalid-parameter transactional rejection.
+- This is a supervisory torque limiter only. It does not implement wheel-speed sensor filtering, hydraulic pressure dynamics, ABS pulsing, yaw stability control, per-wheel brake hydraulics or a closed-loop vehicle controller.
+- The combined reference suite including ABS/TCS, four-corner suspension, wheel rotation and load-transfer tests remains unexecuted on the target PC. Run `run_vehicle_reference_tests.ps1` for strict MSVC C++17/C++20 verification.
