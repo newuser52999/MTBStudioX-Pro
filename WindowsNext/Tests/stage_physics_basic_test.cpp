@@ -60,6 +60,27 @@ int main(){
     auto c=physics.callbacks();
     if(!c.add_body({7,0,0,1,0})||c.add_body({7,0,0,0,0})||c.add_body({0,0,0,0,0}))return 13;
     if(c.set_velocity(8,0,0)||c.set_position(7,std::nan(""),0)||c.step(-1)||c.remove_body(8))return 14;
+    // Finite hazard rates can still overflow when several contacts are summed.
+    stage::InteractiveStage hazards;
+    for(std::uint64_t id=200;id<205;++id){
+        stage::InteractiveObject h;h.visual.id=id;h.visual.bounds={0,0,10,10};h.kind=stage::ObjectKind::Hazard;
+        if(!hazards.add(h))return 25;
+        if(!hazards.configure_hazard(id,100000,0,0))return 26;
+    }
+    auto hazard_items=hazards.objects();
+    for(auto& item:hazard_items)if(item.kind==stage::ObjectKind::Hazard)
+        item.damage_per_second=(std::numeric_limits<double>::max)();
+    if(!hazards.replace_all(hazard_items)||!bridge.register_character({10,1,1,0,0}))return 27;
+    stage::PhysicsBridge::CharacterContact contact;
+    if(!bridge.query_character_contacts(hazards,10,{1,1,1,1},.25,contact)||
+       !std::isfinite(contact.hazard_damage)||
+       contact.hazard_damage!=(std::numeric_limits<double>::max)())return 28;
+    stage::PhysicsBridge::CharacterResolution hazard_resolution;
+    if(!bridge.resolve_character_motion(hazards,10,{1,1,1,1},{1,1,1,1},.25,hazard_resolution)||
+       !std::isfinite(hazard_resolution.hazard_damage)||
+       hazard_resolution.hazard_damage!=(std::numeric_limits<double>::max)())return 29;
+    if(!bridge.unregister_character(10))return 30;
+
     bridge.reset();
     if(physics.size()!=0)return 15;
     return 0;
