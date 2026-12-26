@@ -65,7 +65,7 @@ inline bool step_viscous_lsd(double& left_omega,double& right_omega,
     !finite_nonnegative(locking_coefficient)||!std::isfinite(dt)||dt<0.0)return false;
  const double inertia_sum=left_inertia+right_inertia;
  const double angular_momentum=left_inertia*left_omega+right_inertia*right_omega;
- const double relative=right_omega-left_omega;
+ const double relative=left_omega-right_omega;
  if(!std::isfinite(inertia_sum)||!std::isfinite(angular_momentum)||!std::isfinite(relative))return false;
  const double inverse_sum=1.0/left_inertia+1.0/right_inertia;
  const double rate=locking_coefficient*inverse_sum;
@@ -74,8 +74,8 @@ inline bool step_viscous_lsd(double& left_omega,double& right_omega,
  const double decay=std::isinf(exponent)?0.0:std::exp(-exponent);
  const double mean=angular_momentum/inertia_sum;
  const double next_relative=relative*decay;
- const double next_left=mean-(right_inertia/inertia_sum)*next_relative;
- const double next_right=mean+(left_inertia/inertia_sum)*next_relative;
+ const double next_left=mean+(right_inertia/inertia_sum)*next_relative;
+ const double next_right=mean-(left_inertia/inertia_sum)*next_relative;
  if(!std::isfinite(next_left)||!std::isfinite(next_right))return false;
  left_omega=next_left;right_omega=next_right;
  return true;
