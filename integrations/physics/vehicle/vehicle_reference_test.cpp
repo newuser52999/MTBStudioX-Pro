@@ -35,7 +35,7 @@ int main(){
   const double before=2.0*wl+4.0*wr;
   assert(step_viscous_lsd(wl,wr,2.0,4.0,8.0,0.1));
   assert(near(2.0*wl+4.0*wr,before,1e-12));
-  assert(wl<40.0&&wr>10.0&&wl<wr);
+  assert(wl<40.0&&wr>10.0&&wl>wr);
   const double after_delta=wr-wl;
   const double expected_delta=30.0*std::exp(-8.0*(1.0/2.0+1.0/4.0)*0.1);
   assert(near(after_delta,-expected_delta,1e-12));
