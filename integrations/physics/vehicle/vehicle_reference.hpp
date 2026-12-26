@@ -284,6 +284,48 @@ inline bool allocate_traction_limited_torque(const FourWheelTractionInput& in,
  out=next;
  return true;
 }
+struct AxleTorqueVectoringInput {
+ double left_torque=0.0,right_torque=0.0;
+ double requested_left_delta=0.0,maximum_left_delta=0.0;
+ double left_normal_load=0.0,right_normal_load=0.0;
+ double friction_coefficient=0.0,wheel_radius=0.33,track_width=1.6;
+};
+struct AxleTorqueVectoringOutput {
+ double left_torque=0.0,right_torque=0.0;
+ double applied_left_delta=0.0,yaw_moment=0.0;
+ double unmet_left_delta=0.0;
+};
+// Applies a bounded left/right torque shift while preserving axle torque sum.
+// Wheel torque is limited by mu * normal_load * radius. Positive yaw moment
+// follows the convention Mz = track/2 * (F_right - F_left).
+inline bool apply_axle_torque_vectoring(const AxleTorqueVectoringInput& in,
+                                        AxleTorqueVectoringOutput& out) noexcept {
+ const double values[]={in.left_torque,in.right_torque,in.requested_left_delta,
+  in.maximum_left_delta,in.left_normal_load,in.right_normal_load,
+  in.friction_coefficient,in.wheel_radius,in.track_width};
+ for(double v:values)if(!std::isfinite(v))return false;
+ if(in.maximum_left_delta<0.0||in.left_normal_load<0.0||in.right_normal_load<0.0||
+    in.friction_coefficient<0.0||in.wheel_radius<=0.0||in.track_width<=0.0)return false;
+ const double left_cap=in.friction_coefficient*in.left_normal_load*in.wheel_radius;
+ const double right_cap=in.friction_coefficient*in.right_normal_load*in.wheel_radius;
+ if(!std::isfinite(left_cap)||!std::isfinite(right_cap))return false;
+ const double lower=(std::max)({-in.maximum_left_delta,-left_cap-in.left_torque,
+                                in.right_torque-right_cap});
+ const double upper=(std::min)({ in.maximum_left_delta, left_cap-in.left_torque,
+                                in.right_torque+right_cap});
+ if(!std::isfinite(lower)||!std::isfinite(upper)||lower>upper)return false;
+ const double delta=std::clamp(in.requested_left_delta,lower,upper);
+ const double left=in.left_torque+delta,right=in.right_torque-delta;
+ const double yaw=(in.track_width/(2.0*in.wheel_radius))*(right-left);
+ if(!std::isfinite(left)||!std::isfinite(right)||!std::isfinite(yaw))return false;
+ AxleTorqueVectoringOutput next;
+ next.left_torque=left;next.right_torque=right;
+ next.applied_left_delta=delta;next.yaw_moment=yaw;
+ next.unmet_left_delta=in.requested_left_delta-delta;
+ if(!std::isfinite(next.unmet_left_delta))return false;
+ out=next;
+ return true;
+}
 struct CenterDifferentialInput {
  double front_left_omega=0.0,front_right_omega=0.0;
  double rear_left_omega=0.0,rear_right_omega=0.0;
