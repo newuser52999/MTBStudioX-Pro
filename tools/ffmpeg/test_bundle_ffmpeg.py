@@ -85,5 +85,30 @@ class BundleFFmpegTests(unittest.TestCase):
         self.fails(self.run_cmake(broken), "is incomplete")
 
 
+    def test_cached_copy_needs_no_download_url(self):
+        a = self.archive(path=self.cache / f"{NAME}.zip")
+        self.pin(a)
+        r = self.run_cmake()
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_invalid_sha_pin_is_rejected(self):
+        self.pin(sha="not-a-sha")
+        self.fails(self.run_cmake(), "no valid archive name and SHA-256")
+
+    def test_tampered_cached_archive_is_rejected(self):
+        a = self.archive(path=self.cache / f"{NAME}.zip")
+        self.pin(a)
+        a.write_bytes(a.read_bytes() + b"tamper")
+        self.fails(self.run_cmake(), "No copy of")
+
+    def test_stale_licences_are_removed(self):
+        a = self.archive()
+        self.pin(a)
+        self.assertEqual(self.run_cmake(a).returncode, 0)
+        stale = self.out / "media/licenses/stale.txt"
+        stale.write_text("stale")
+        self.assertEqual(self.run_cmake(a).returncode, 0)
+        self.assertFalse(stale.exists())
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
