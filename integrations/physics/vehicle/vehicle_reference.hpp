@@ -213,6 +213,59 @@ inline bool evaluate_engine_map(const std::array<EngineTorquePoint,N>& curve,
  out=next;
  return true;
 }
+struct WheelAssistParameters {
+ double abs_slip_threshold=0.18;
+ double traction_slip_threshold=0.16;
+ double hysteresis=0.025;
+ double modulation_band=0.35;
+ double minimum_scale=0.15;
+};
+struct WheelAssistState {
+ bool abs_active=false, traction_active=false;
+ double abs_scale=1.0, traction_scale=1.0;
+};
+struct WheelAssistInput {
+ double longitudinal_slip=0.0;
+ double requested_brake_torque=0.0;
+ double requested_drive_torque=0.0;
+};
+// Slip convention: positive = driven wheel spin; negative = braking lock.
+// This bounded per-wheel supervisory controller scales requested torques;
+// it is not a hydraulic ABS pressure model or a full vehicle stability controller.
+inline bool step_wheel_assist(const WheelAssistParameters& p,const WheelAssistInput& in,
+                              WheelAssistState& state) noexcept {
+ if(!std::isfinite(p.abs_slip_threshold)||p.abs_slip_threshold<=0.0||
+    !std::isfinite(p.traction_slip_threshold)||p.traction_slip_threshold<=0.0||
+    !finite_nonnegative(p.hysteresis)||p.hysteresis>=p.abs_slip_threshold||
+    p.hysteresis>=p.traction_slip_threshold||
+    !std::isfinite(p.modulation_band)||p.modulation_band<=0.0||
+    !std::isfinite(p.minimum_scale)||p.minimum_scale<0.0||p.minimum_scale>1.0||
+    !std::isfinite(in.longitudinal_slip)||
+    !finite_nonnegative(in.requested_brake_torque)||
+    !finite_nonnegative(in.requested_drive_torque)||
+    !std::isfinite(state.abs_scale)||state.abs_scale<0.0||state.abs_scale>1.0||
+    !std::isfinite(state.traction_scale)||state.traction_scale<0.0||state.traction_scale>1.0)
+  return false;
+ WheelAssistState next=state;
+ if(in.requested_brake_torque<=0.0)next.abs_active=false;
+ else if(in.longitudinal_slip<=-p.abs_slip_threshold)next.abs_active=true;
+ else if(in.longitudinal_slip>=-(p.abs_slip_threshold-p.hysteresis))next.abs_active=false;
+ if(in.requested_drive_torque<=0.0)next.traction_active=false;
+ else if(in.longitudinal_slip>=p.traction_slip_threshold)next.traction_active=true;
+ else if(in.longitudinal_slip<=p.traction_slip_threshold-p.hysteresis)next.traction_active=false;
+ next.abs_scale=1.0;
+ if(next.abs_active){
+  const double excess=(-in.longitudinal_slip-p.abs_slip_threshold)/p.modulation_band;
+  next.abs_scale=std::clamp(1.0-excess,p.minimum_scale,1.0);
+ }
+ next.traction_scale=1.0;
+ if(next.traction_active){
+  const double excess=(in.longitudinal_slip-p.traction_slip_threshold)/p.modulation_band;
+  next.traction_scale=std::clamp(1.0-excess,p.minimum_scale,1.0);
+ }
+ state=next;
+ return true;
+}
 struct VehicleLoadTransferParameters {
  double mass=1500.0, gravity=9.80665, wheelbase=2.7, cg_height=0.55;
  double front_track=1.6, rear_track=1.6;
