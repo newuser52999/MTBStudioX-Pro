@@ -23,7 +23,7 @@ int main(int argc,char** argv){
     CHECK(!put(row+"\n{}")&&!put(row+"\n"+row));
     CHECK(!put(row.substr(0,row.size()-1)+",\"verified\":true}"));
     CHECK(!put(row.substr(0,row.size()-1)+",\"id\":\"b\"}"));
-    CHECK(!put(row,"y","invalid")&&!put(std::string(dd::max_line_bytes+1,'x')));
+    CHECK(!put(row,"y","invalid")&&!put(std::string(1048577,'x')));
     CHECK(!fs::exists(path));
     dd::Store before;
     CHECK(before.upsert({"manual:keep","shared","Existing","Retained",{},"local",true,90,1}));
@@ -268,6 +268,71 @@ int main(int argc,char** argv){
     CHECK(native::codec::pack(std::string(65536,'A'))[0]=='Z');
     CHECK(native::codec::pack("abcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde")[0]=='L');
     std::cout<<"MTB Native Data Engine offline storage, delta, dedup, recovery and routing passed\n";
+    {
+        const auto folder=dir/"chunk-test";
+        const auto source=dir/"large.jsonl",copy=dir/"copy.jsonl";
+        const std::string prefix=R"({"content":")";
+        const std::string suffix=R"( tailneedle","evidence_ref":"","id":"large","kind":"formula","schema":"mtb.knowledge.1","source_ref":"local","summary":"retain","title":"Stream","tags":[]})";
+        {
+            std::ofstream file(source,std::ios::binary);
+            file<<prefix<<std::string(32763,'.')<<"crossboundary "<<R"(\ud83d\ude80\n)";
+            for(int i=0;i<40;++i)file<<std::string(32767,'x')<<"\xc3\xa9";
+            file<<suffix;
+        }
+        std::istringstream old(row);
+        auto initial=dd::Review::stage(old);
+        CHECK(initial&&dd::save_reviewed(folder,"game",*initial));
+        std::ifstream file(source,std::ios::binary);
+        auto large=dd::Review::stage(file);
+        CHECK(large&&large->size()==1&&large->preview_size()>32);
+        CHECK(large->page(8).find("Content block")!=std::string::npos);
+        {
+            native::Database db(folder/native::filename);
+            db.exec("CREATE TABLE chunks(id BLOB,part INTEGER,oid INTEGER,digest BLOB,PRIMARY KEY(id,part)) WITHOUT ROWID");
+            db.exec("CREATE TRIGGER stop_chunk BEFORE INSERT ON chunks WHEN NEW.part=9 BEGIN SELECT RAISE(ABORT,'test'); END");
+            CHECK(!dd::save_reviewed(folder,"game",*large));
+            CHECK(native::Engine::browse(folder)->count()==1);
+            auto remaining=db.query("SELECT COUNT(*) FROM chunks");
+            CHECK(remaining.next()&&remaining.number(0)==0);
+        }
+        {
+            native::Database db(folder/native::filename);
+            db.exec("DROP TRIGGER stop_chunk");
+        }
+        CHECK(dd::save_reviewed(folder,"game",*large));
+        CHECK(!dd::save_reviewed(folder,"game",*large));
+        auto reader=native::Engine::browse(folder);
+        std::string json;
+        CHECK(reader->count()==2&&reader->get("a",json)&&!reader->get("large",json));
+        CHECK(reader->search("tailneedle","game")==std::vector<std::string>{"large"});
+        CHECK(reader->search("crossboundary","game").size()==1);
+        CHECK(!reader->recall("crossboundary",ai::v2::StudioDomain::Game,true,1,false).empty());
+        CHECK(!reader->recall("tailneedle",ai::v2::StudioDomain::Game,true,1,false).empty());
+        {
+            native::Database db(folder/native::filename);
+            db.exec("UPDATE objects SET packed=x'00' WHERE oid IN (SELECT oid FROM chunks WHERE part=2)");
+        }
+        CHECK(dd::export_file(*reader,"large",copy)==0&&dd::export_file(*reader,"large",copy)!=0);
+        CHECK(reader->fallbacks>0);
+        {
+            native::Database db(folder/native::filename);
+            db.exec("UPDATE recovery SET packed=x'00' WHERE oid IN (SELECT oid FROM chunks WHERE part=2)");
+        }
+        CHECK(dd::export_file(*reader,"large",dir/"partial")==6&&!fs::exists(dir/"partial"));
+        std::ifstream result(copy,std::ios::binary);
+        auto match=[&](const std::string& expected){
+            std::string chunk(expected.size(),' ');
+            return result.read(chunk.data(),static_cast<std::streamsize>(chunk.size()))&&chunk==expected;
+        };
+        CHECK(match(prefix+std::string(32763,'.')+"crossboundary \xf0\x9f\x9a\x80\\n"));
+        for(int i=0;i<40;++i)CHECK(match(std::string(32767,'x')+"\xc3\xa9"));
+        CHECK(match(suffix+"\n")&&result.peek()==EOF);
+        file.close();
+        std::ofstream(source,std::ios::app|std::ios::binary)<<"\n"<<prefix<<std::string(65536,'y')<<"\\ud800"<<suffix;
+        std::ifstream invalid(source,std::ios::binary);
+        CHECK(!dd::Review::stage(invalid)&&reader->count()==2);
+        std::cout<<"PASS chunked record over 1 MiB, UTF-8, cross-block recall, restart and exact export\n";
+    }
     const auto broken=dir/"broken";
     CHECK(fs::create_directory(broken));
     CHECK(backup.save_to_file(broken/"knowledge.mtbknowledge.bak"));

@@ -424,6 +424,28 @@ static void exercise_data(const fs::path& dir,const ai::startup::Preferences& cf
  check(db.size()==302&&db.copy_by_id("direct:page-299",entry)&&!entry.verified&&calls==1,
        "large reviewed stream was not committed locally");
  std::cout<<"PASS background import over 4 MiB, cancel, paging and reviewed snapshot\n";
+ {
+  ai::direct::Record item;
+  check(item.parse(row),"chunk fixture");
+  item.fields["id"]="large";
+  item.fields["content"]=std::string(1100000,'x')+" ultratail";
+  std::ofstream(input,std::ios::binary)<<item.json()<<"\n";
+  host.click(Panel::ImportData);
+  check(host.enabled(Panel::DataNext),"missing block pages");
+  host.click(Panel::DataNext);
+  check(host.read(Panel::DataPreview).find(L"Content block")!=std::wstring::npos,"missing block review");
+  host.click(Panel::DataSave);
+  check(db.size()==303,"chunk count changed reference count");
+  fs::remove(output);
+  host.click(Panel::ExportData);
+  SetDlgItemTextW(host.window,Panel::DataQuery,L"ultratail");
+  host.click(Panel::DataFind);
+  check(host.enabled(Panel::DataSave),"missing final block search result");
+  host.click(Panel::DataSave);
+  std::ifstream file(output,std::ios::binary);
+  check(std::getline(file,line)&&line==item.json()&&calls==1,"chunked panel export");
+ }
+ std::cout<<"PASS offline panel chunk review, final block search and export over 1 MiB\n";
  std::cout<<"PASS Local AI direct JSONL review, cancellation, import, export and live refresh\n";
 }
 

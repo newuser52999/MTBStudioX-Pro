@@ -1,6 +1,7 @@
 #pragma once
 #include "../local_llm_provider.hpp"
 #include <map>
+#include <functional>
 #include <set>
 #include <iostream>
 
@@ -9,8 +10,7 @@ namespace fs = std::filesystem;
 using Entry = v2::KnowledgeEntry;
 using Store = v2::EnhancedKnowledgeBase;
 using local_llm_detail::JsonReader;
-// Bound a single encoded line, including escape expansion and whitespace.
-constexpr std::size_t max_line_bytes = 1024*1024;
+using Sink=std::function<void(const std::string&)>;
 inline std::string quote(const std::string& value) {
     return "\"" + local_llm_detail::json_escape(value) + "\"";
 }
@@ -23,6 +23,16 @@ inline bool clean(const std::string& value, bool optional = false) {
 struct Record {
     std::map<std::string,std::string> fields;
     std::vector<std::string> tags;
+    long long parts=0;
+    std::function<void(const Sink&)> replay;
+    void stream(const Sink& emit)const{
+        if(!parts){emit(json());return;}
+        // The ordered map serializes content first. Only escape one block at a time.
+        const std::string prefix="{\"content\":\"";
+        emit(prefix);
+        replay([&](const std::string& block){emit(local_llm_detail::json_escape(block));});
+        emit(json().substr(prefix.size()+local_llm_detail::json_escape(fields.at("content")).size()));
+    }
     std::string json() const {
         std::string out="{";
         for (const auto& f:fields) out+=quote(f.first)+":"+quote(f.second)+",";
@@ -68,19 +78,23 @@ struct Record {
         Entry e{"direct:"+fields.at("id"),domain,fields.at("title"),
             body+"\n\n"+summary+"\n\n"+fields.at("evidence_ref"),tags,fields.at("source_ref"),false,0,0};
         // Preserve the existing disk schema. Store byte counts to recover embedded newlines.
-        e.tags.push_back("mtb.direct.1 "+fields.at("kind")+" "+std::to_string(body.size())+" "+
-                         std::to_string(summary.size()));
+        e.tags.push_back((parts?"mtb.direct.2 ":"mtb.direct.1 ")+fields.at("kind")+" "+std::to_string(body.size())+" "+
+                         std::to_string(summary.size())+(parts?" "+std::to_string(parts):""));
         return e;
     }
 };
-inline bool decode_entry(Entry e,Record& out) {
+inline bool decode_entry(Entry e,Record& out,bool allow_parts=false) {
     if (e.id.rfind("direct:",0)!=0||e.tags.empty()) return false;
     const auto id=e.id.substr(7);
     std::istringstream meta(e.tags.back());
     std::string marker,kind;
     std::size_t n=0,m=0;
-    if (!(meta>>marker>>kind>>n>>m)||marker!="mtb.direct.1"||n>65536||m>4096||
+    if (!(meta>>marker>>kind>>n>>m)||n>65536||m>4096||
         n+m+4>e.content.size()) return false;
+    out.parts=0;
+    if(marker=="mtb.direct.2"){
+        if(!allow_parts||!(meta>>out.parts)||out.parts<1)return false;
+    }else if(marker!="mtb.direct.1")return false;
     e.tags.pop_back();
     out.fields={{"schema","mtb.knowledge.1"},{"kind",kind},{"id",id},{"title",e.title},
                 {"content",e.content.substr(0,n)},{"summary",e.content.substr(n+2,m)},

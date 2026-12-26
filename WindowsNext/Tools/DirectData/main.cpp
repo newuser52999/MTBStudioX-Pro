@@ -30,26 +30,14 @@ try {
     if(command=="search"){
         auto engine=mtb::ai::native_data::Engine::browse(directory);
         for(const auto& id:engine->search(file.u8string(),key)){
-            std::string json;
-            if(!engine->get(id,json))return 4;
-            std::cout<<json<<"\n";
+            if(!engine->stream_json(id,[](const std::string& bytes){std::cout<<bytes;}))return 4;
+            if(!(std::cout<<"\n"))return 6;
         }
         return 0;
     }
     if(command=="export") {
-        std::string json;
         auto engine=mtb::ai::native_data::Engine::browse(directory);
-        if(!engine->get(key,json))return 4;
-        json+='\n';
-#ifdef _WIN32
-        FILE* out=nullptr;
-        if(_wfopen_s(&out,file.c_str(),L"wbx")!=0) return 5;
-#else
-        FILE* out=std::fopen(file.c_str(),"wbx");
-        if(!out) return 5;
-#endif
-        const auto written=std::fwrite(json.data(),1,json.size(),out);
-        return std::fclose(out)==0&&written==json.size()?0:6;
+        return dd::export_file(*engine,key,file);
     }
     return 1;
 } catch(const std::exception&) {
