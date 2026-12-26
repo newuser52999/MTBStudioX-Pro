@@ -1,4 +1,6 @@
 #include <map>
+#include <limits>
+#include <cmath>
 #include "../Source/Core/stage_physics_bridge.hpp"
 struct FakePhysics {
  std::map<std::uint64_t,mtb::stage::PhysicsBodyState> bodies;
@@ -31,5 +33,23 @@ int main(){
  if(!player.resolve_after_world_step(bridge,world,.1))return 6;
  if(!player.motion().grounded||std::abs(player.motion().y-5)>1e-8||player.motion().vy!=0)return 7;
  if(!player.detach(bridge)||!provider.bodies.empty())return 8;
+
+ // Invalid tuning and arithmetic overflow must leave movement state unchanged.
+ platformer::Motion guarded;guarded.x=1.0;guarded.vx=2.0;guarded.grounded=true;
+ const auto guarded_before=guarded;
+ platformer::Tuning invalid_tuning;invalid_tuning.coyote_seconds=std::numeric_limits<double>::quiet_NaN();
+ platformer::step(guarded,invalid_tuning,{},1.0/60.0);
+ if(guarded.x!=guarded_before.x||guarded.vx!=guarded_before.vx||
+    guarded.coyote_left!=guarded_before.coyote_left||guarded.grounded!=guarded_before.grounded)return 9;
+ platformer::Motion overflow;overflow.x=std::numeric_limits<double>::max();
+ overflow.vx=std::numeric_limits<double>::max();
+ const auto overflow_before=overflow;
+ platformer::step(overflow,platformer::Tuning{}, {},0.1);
+ if(overflow.x!=overflow_before.x||overflow.vx!=overflow_before.vx)return 10;
+ platformer::Motion invalid_state;invalid_state.vy=std::numeric_limits<double>::infinity();
+ const auto invalid_before=invalid_state;
+ platformer::step(invalid_state,platformer::Tuning{}, {},1.0/60.0);
+ if(invalid_state.vy!=invalid_before.vy)return 11;
+
  return 0;
 }
