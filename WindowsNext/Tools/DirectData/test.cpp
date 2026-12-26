@@ -272,7 +272,7 @@ int main(int argc,char** argv){
         const auto folder=dir/"chunk-test";
         const auto source=dir/"large.jsonl",copy=dir/"copy.jsonl";
         const std::string prefix=R"({"content":")";
-        const std::string suffix=R"( tailneedle","evidence_ref":"","id":"large","kind":"formula","schema":"mtb.knowledge.1","source_ref":"local","summary":"retain","title":"Stream","tags":[]})";
+        const std::string suffix=std::string(12000,'.')+R"( tailneedle exactpayload","evidence_ref":"","id":"large","kind":"formula","schema":"mtb.knowledge.1","source_ref":"local","summary":"retain","title":"Stream","tags":[]})";
         {
             std::ofstream file(source,std::ios::binary);
             file<<prefix<<std::string(32763,'.')<<"crossboundary "<<R"(\ud83d\ude80\n)";
@@ -308,6 +308,22 @@ int main(int argc,char** argv){
         CHECK(reader->search("crossboundary","game").size()==1);
         CHECK(!reader->recall("crossboundary",ai::v2::StudioDomain::Game,true,1,false).empty());
         CHECK(!reader->recall("tailneedle",ai::v2::StudioDomain::Game,true,1,false).empty());
+        connection.open(folder);
+        runtime.learning()=connection.learning;
+        request.prompt="tailneedle";
+        body.clear();
+        auto late=connection.answer(runtime,request,ai::StudioDomain::Game);
+        CHECK(late.ok&&!late.used_remote&&body.find("exactpayload")!=std::string::npos);
+        CHECK(body.find("UNVERIFIED")!=std::string::npos&&body.size()<8192);
+        std::string unicode;
+        for(int i=0;i<500;++i)unicode+="\xf0\x9f\x9a\x80";
+        const auto dense=ai::local_llm_detail::reference_excerpt(
+            "clock "+unicode+" Clocks and timing near centre "+unicode,"clock timing");
+        CHECK(dense.size()<=768&&ai::local_llm_detail::valid_utf8(dense));
+        CHECK(dense.find("near centre")!=std::string::npos);
+        CHECK(ai::local_llm_detail::reference_excerpt("small","missing")=="small");
+        CHECK(ai::local_llm_detail::reference_excerpt("start "+unicode,"missing").find("start")==0);
+        std::cout<<"PASS local model request contains late matching evidence within prompt budget\n";
         {
             native::Database db(folder/native::filename);
             db.exec("UPDATE objects SET packed=x'00' WHERE oid IN (SELECT oid FROM chunks WHERE part=2)");
