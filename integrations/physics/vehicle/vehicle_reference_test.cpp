@@ -56,6 +56,37 @@ int main(){
   assert(!distribute_drive_torque(DriveLayout::FrontWheelDrive,input,drive));
   assert(drive.front_axle==before.front_axle&&drive.rear_axle==before.rear_axle);
  }
+ // Deterministic FWD/RWD/AWD torque distribution conserves delivered torque.
+ {
+  FourWheelTorque torque{9,9,9,9,9};
+  DrivetrainParameters dp;
+  dp.efficiency=.9;
+  dp.layout=DrivetrainLayout::FrontWheelDrive;
+  assert(distribute_drivetrain_torque(dp,400,torque));
+  assert(near(torque.front_left,180)&&near(torque.front_right,180));
+  assert(torque.rear_left==0&&torque.rear_right==0&&near(torque.delivered_torque,360));
+  dp.layout=DrivetrainLayout::RearWheelDrive;
+  assert(distribute_drivetrain_torque(dp,400,torque));
+  assert(torque.front_left==0&&torque.front_right==0);
+  assert(near(torque.rear_left,180)&&near(torque.rear_right,180));
+  dp.layout=DrivetrainLayout::AllWheelDrive;dp.front_torque_fraction=.6;
+  assert(distribute_drivetrain_torque(dp,400,torque));
+  assert(near(torque.front_left,108)&&near(torque.front_right,108));
+  assert(near(torque.rear_left,72)&&near(torque.rear_right,72));
+  assert(near(torque.front_left+torque.front_right+torque.rear_left+torque.rear_right,
+              torque.delivered_torque));
+  // Negative engine torque is preserved for engine braking / regen conventions.
+  assert(distribute_drivetrain_torque(dp,-200,torque));
+  assert(near(torque.delivered_torque,-180));
+  // Invalid layout split or efficiency fails without changing the prior result.
+  const auto before=torque;
+  dp.front_torque_fraction=1.5;
+  assert(!distribute_drivetrain_torque(dp,400,torque));
+  assert(torque.delivered_torque==before.delivered_torque&&torque.front_left==before.front_left);
+  dp.front_torque_fraction=.5;dp.efficiency=1.1;
+  assert(!distribute_drivetrain_torque(dp,400,torque));
+  assert(torque.delivered_torque==before.delivered_torque);
+ }
  // Slip-based ABS and traction control, including reverse-direction operation.
  {
   WheelControlParameters cp;
