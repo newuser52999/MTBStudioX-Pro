@@ -77,6 +77,7 @@ static std::wstring hardware_line;
 #include "../Core/dx12_resize_transfer.hpp"
 #include "../Core/dx12_resize_execute.hpp"
 #include "../Core/dx12_upscale_provider.hpp"
+#include "../Core/amd_resize.hpp"
 #include "../Core/image_wic.hpp"
 #include "../Core/image_budget.hpp"
 #include "../Core/processing_stats.hpp"
@@ -87,7 +88,7 @@ static mtb::ProcessingStats processing_stats;
 #include <algorithm>
 static mtb::RgbaImage imported_image, resized_image;
 #include "../Core/background_job.hpp"
-struct ResizeResult {mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false;double elapsed_ms=0;};
+struct ResizeResult {mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false;bool amd=false;double elapsed_ms=0;};
 static mtb::BackgroundJob<ResizeResult> resize_job;
 static bool resizing=false;
 static void record_resize(unsigned w,unsigned h,mtb::settings::Compute actual,double ms,bool ok);
@@ -2146,7 +2147,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  resizing=resize_job.start([sel,fallback,dw,dh]{
  const auto started=std::chrono::steady_clock::now();
  ResizeResult result;result.image.width=dw;result.image.height=dh;
- result.ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,fallback,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,result.image.pixels,result.actual);
+ result.amd=mtb::upscale::try_amd_resize(sel,fallback,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,result.image.pixels);
+ if(result.amd){result.ok=true;result.actual=mtb::settings::Compute::GPU;}
+ else result.ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,fallback,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,result.image.pixels,result.actual);
  result.elapsed_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
  return result;
  });
@@ -2624,9 +2627,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  std::vector<std::uint8_t> src{0,10,20,255,200,100,50,255,40,60,80,128,255,0,100,0},out;
  Compute actual=Compute::Automatic;
  auto start=std::chrono::steady_clock::now();
- bool ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,selection,preferences.compute==Compute::Automatic,src,2,2,4,4,out,actual);
+ const bool amd_ok=mtb::upscale::try_amd_resize(selection,preferences.compute==Compute::Automatic,src,2,2,4,4,out);
+ bool ok=amd_ok||mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,selection,preferences.compute==Compute::Automatic,src,2,2,4,4,out,actual);
  auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
- std::wstring result=ok?(actual==Compute::GPU?L"GPU resize succeeded":L"CPU resize succeeded"):L"Selected provider unavailable or execution failed";
+ std::wstring result=amd_ok?L"AMD OpenCL resize succeeded":ok?(actual==Compute::GPU?L"GPU resize succeeded":L"CPU resize succeeded"):L"Selected provider unavailable or execution failed";
  if(ok)result+=L" | elapsed ms: "+std::to_wstring(ms);
  MessageBoxW(w,result.c_str(),L"MTB LSR diagnostic",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONWARNING));return 0;
  }
@@ -2642,7 +2646,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(result&&!discard_resize&&preferences.monitoring)record_resize(result->image.width,result->image.height,result->actual,result->elapsed_ms,result->ok);
  std::wstring report=discard_resize?L"Processing result discarded.":L"Resize failed.";
  if(!discard_resize&&result&&result->ok){
- report=result->actual==mtb::settings::Compute::GPU?L"GPU resize completed.":L"CPU resize completed.";
+ report=result->amd?L"AMD OpenCL resize completed.":result->actual==mtb::settings::Compute::GPU?L"GPU resize completed.":L"CPU resize completed.";
  report+=L"\nElapsed milliseconds: "+std::to_wstring(result->elapsed_ms);
  if(preferences.monitoring&&processing_stats.add(result->actual,resized_image.width,resized_image.height,result->elapsed_ms)){
  const auto& stats=processing_stats.providers[static_cast<unsigned>(result->actual)];

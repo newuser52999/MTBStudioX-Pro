@@ -93,6 +93,10 @@ if(WIN32 AND MTB_ENABLE_SDL3)
 endif()
 
 include(CTest)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../integrations/math/MC1000/compute.cmake")
+if(WIN32)
+  mtb_add_compute(mtbstudiox_pro)
+endif()
 
 # Regression tests use assert() and must keep it in Release. MSVC prints
 # warning D9025 once per test when /UNDEBUG overrides CMake's /DNDEBUG, so on
@@ -207,6 +211,10 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+ mtb_add_compute_test()
+ add_executable(mtb_mc1000_core_check ../integrations/math/MC1000/mc1000_core_test.cpp)
+ mtb_keep_asserts(mtb_mc1000_core_check)
+ add_test(NAME mc1000_core_test COMMAND mtb_mc1000_core_check)
  add_executable(lsr_path_reference_test Tests/lsr_path_reference_test.cpp)
  add_test(NAME lsr_path_reference_test COMMAND lsr_path_reference_test)
 endif()
