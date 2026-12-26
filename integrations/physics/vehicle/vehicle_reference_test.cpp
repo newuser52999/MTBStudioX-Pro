@@ -29,6 +29,34 @@ int main(){
  assert(!std::isfinite(relax_slip(0,1,1,0,.01)));
  assert(!std::isfinite(combined_slip_force(0,0,p,-1,.9).longitudinal));
  assert(!std::isfinite(suspension_force({-1,1,1},1,0).force_magnitude));
+ // Calibrated engine torque curve, gear multiplication and rev limiter.
+ {
+  const std::array<EngineTorquePoint,3> curve{{{1000,200},{3000,300},{6000,250}}};
+  EngineMapParameters p;p.idle_rpm=800;p.redline_rpm=6500;p.rev_limit_rpm=6800;
+  p.gear_ratio=2.5;p.final_drive_ratio=1.4;p.driveline_efficiency=.9;
+  EngineOutput out{};
+  const double wheel_omega=200.0;
+  assert(evaluate_engine_map(curve,p,wheel_omega,.5,out));
+  const double expected_rpm=wheel_omega*3.5*60.0/(2.0*3.14159265358979323846);
+  const double expected_engine_torque=200.0+(expected_rpm-1000.0)*100.0/2000.0;
+  assert(near(out.engine_rpm,expected_rpm));
+  assert(near(out.engine_torque_nm,expected_engine_torque*.5));
+  assert(near(out.axle_torque_nm,expected_engine_torque*.5*3.5*.9));
+  assert(!out.rev_limiter_active);
+  // Rev limiter cuts torque rather than allowing the engine map to exceed limit.
+  assert(evaluate_engine_map(curve,p,3000.0,1.0,out));
+  assert(out.rev_limiter_active&&out.engine_torque_nm==0&&out.axle_torque_nm==0);
+  // Below idle, engine delivers no positive combustion torque.
+  assert(evaluate_engine_map(curve,p,1.0,1.0,out));
+  assert(out.engine_torque_nm==0&&out.axle_torque_nm==0);
+  // Malformed torque curve or throttle is rejected transactionally.
+  const auto before=out;
+  const std::array<EngineTorquePoint,3> bad_curve{{{1000,200},{1000,300},{6000,250}}};
+  assert(!evaluate_engine_map(bad_curve,p,200.0,.5,out));
+  assert(out.engine_rpm==before.engine_rpm&&out.axle_torque_nm==before.axle_torque_nm);
+  assert(!evaluate_engine_map(curve,p,200.0,1.5,out));
+  assert(out.engine_rpm==before.engine_rpm&&out.axle_torque_nm==before.axle_torque_nm);
+ }
  // FWD/RWD/AWD torque routing conserves input axle torque and validates ratios.
  {
   WheelDriveTorques drive{};
