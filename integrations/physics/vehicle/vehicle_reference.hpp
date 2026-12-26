@@ -98,6 +98,41 @@ inline AntiRollResult anti_roll_pair(const AntiRollParameters& p,
  if(!std::isfinite(force))return {bad,bad};
  return {-force,force};
 }
+enum class DrivetrainLayout { FrontWheelDrive, RearWheelDrive, AllWheelDrive };
+struct DrivetrainParameters {
+ DrivetrainLayout layout=DrivetrainLayout::RearWheelDrive;
+ // AWD front axle share. FWD/RWD layouts use fixed 1/0 shares respectively.
+ double front_torque_fraction=0.5;
+ double efficiency=1.0;
+};
+struct FourWheelTorque {
+ double front_left=0.0,front_right=0.0,rear_left=0.0,rear_right=0.0;
+ double delivered_torque=0.0;
+};
+// Deterministic open-differential baseline: equal torque to both wheels on each
+// driven axle. LSD and torque-vectoring corrections are separate subsequent stages.
+inline bool distribute_drivetrain_torque(const DrivetrainParameters& p,double engine_torque,
+                                         FourWheelTorque& out) noexcept {
+ if(!std::isfinite(engine_torque)||!std::isfinite(p.front_torque_fraction)||
+    p.front_torque_fraction<0.0||p.front_torque_fraction>1.0||
+    !std::isfinite(p.efficiency)||p.efficiency<0.0||p.efficiency>1.0)return false;
+ double front_share=0.0;
+ switch(p.layout){
+  case DrivetrainLayout::FrontWheelDrive: front_share=1.0;break;
+  case DrivetrainLayout::RearWheelDrive: front_share=0.0;break;
+  case DrivetrainLayout::AllWheelDrive: front_share=p.front_torque_fraction;break;
+  default:return false;
+ }
+ const double delivered=engine_torque*p.efficiency;
+ const double front_axle=delivered*front_share;
+ const double rear_axle=delivered-front_axle;
+ FourWheelTorque next{front_axle*.5,front_axle*.5,rear_axle*.5,rear_axle*.5,delivered};
+ if(!std::isfinite(next.front_left)||!std::isfinite(next.front_right)||
+    !std::isfinite(next.rear_left)||!std::isfinite(next.rear_right)||
+    !std::isfinite(next.delivered_torque))return false;
+ out=next;
+ return true;
+}
 struct WheelRotationInput {
  double omega=0.0,inertia=1.0,drive_torque=0.0,brake_torque=0.0;
  double tire_reaction_torque=0.0,differential_torque=0.0,dt=0.0;
