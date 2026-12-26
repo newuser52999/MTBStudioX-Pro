@@ -79,5 +79,12 @@ int main(){
  const Ray diagonal_ray{{-3*distance,-4*distance,0},{3,4,0}};
  if(!intersect(diagonal_ray,diagonal_sphere,0,2*distance,h)||h.t!=distance-1||h.point.x!=-3||h.point.y!=-4)return 27;
  if(!intersect(diagonal_ray,diagonal_sphere,distance,2*distance,h)||h.t!=distance+1||h.point.x!=3||h.point.y!=4)return 28;
+ // The roots are exactly representable but direction*t can round away
+ // a half unit before the large origin cancels it. Fuse each coordinate.
+ const double far_distance=std::ldexp(1.0,51);
+ const Sphere small_diagonal{{0,0,0},2.5,{}};
+ const Ray far_ray{{-3*far_distance,-4*far_distance,0},{3,4,0}};
+ if(!intersect(far_ray,small_diagonal,0,2*far_distance,h)||h.t!=far_distance-0.5||h.point.x!=-1.5||h.point.y!=-2||std::abs(h.normal.x+0.6)>1e-15)return 29;
+ if(!intersect(far_ray,small_diagonal,far_distance,2*far_distance,h)||h.t!=far_distance+0.5||h.point.x!=1.5||h.point.y!=2||std::abs(h.normal.x-0.6)>1e-15)return 30;
  return 0;
 }

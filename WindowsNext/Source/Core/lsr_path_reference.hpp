@@ -73,7 +73,9 @@ inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double f
  const auto valid=[&](double t){return std::isfinite(t)&&t>=near_t&&t<=far_t;};
  double t=valid(t0)?t0:t1;
  if(!valid(t))return false;
- hit.t=t;hit.point=ray.origin+ray.direction*t;hit.normal=unit((hit.point-sphere.center)/sphere.radius);hit.material=sphere.material;
+ // Avoid rounding the product before cancellation against a distant origin.
+ hit.t=t;hit.point={std::fma(ray.direction.x,t,ray.origin.x),std::fma(ray.direction.y,t,ray.origin.y),std::fma(ray.direction.z,t,ray.origin.z)};
+ hit.normal=unit((hit.point-sphere.center)/sphere.radius);hit.material=sphere.material;
  return true;
 }
 inline bool nearest_hit(const Ray& r,const std::vector<Sphere>& scene,double near_t,double far_t,Hit& result){
