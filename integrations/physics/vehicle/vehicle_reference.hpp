@@ -339,6 +339,43 @@ inline bool sample_heightfield(const HeightfieldView& field,double x,double z,
  out=next;
  return true;
 }
+struct WheelTerrainContactInput {
+ double center_x=0.0,center_y=0.0,center_z=0.0;
+ double wheel_radius=0.33;
+ double vertical_compression_rate=0.0;
+ double suspension_stiffness=35000.0,suspension_damping=3500.0;
+};
+struct WheelTerrainContactOutput {
+ bool contact=false;
+ double penetration=0.0,normal_load=0.0;
+ double normal_x=0.0,normal_y=1.0,normal_z=0.0;
+};
+// Vertical wheel-vs-heightfield contact reference. Positive compression rate
+// increases normal load; non-contact returns a valid zero-load result.
+inline bool evaluate_wheel_heightfield_contact(const HeightfieldView& field,
+                                               const WheelTerrainContactInput& in,
+                                               WheelTerrainContactOutput& out) noexcept {
+ const double values[]={in.center_x,in.center_y,in.center_z,in.wheel_radius,
+  in.vertical_compression_rate,in.suspension_stiffness,in.suspension_damping};
+ for(double v:values)if(!std::isfinite(v))return false;
+ if(in.wheel_radius<=0.0||in.suspension_stiffness<0.0||in.suspension_damping<0.0)return false;
+ TerrainSample terrain;
+ if(!sample_heightfield(field,in.center_x,in.center_z,terrain))return false;
+ const double penetration=terrain.height-(in.center_y-in.wheel_radius);
+ if(!std::isfinite(penetration))return false;
+ WheelTerrainContactOutput next;
+ next.penetration=std::max(0.0,penetration);
+ next.contact=penetration>0.0;
+ next.normal_x=terrain.normal_x;next.normal_y=terrain.normal_y;next.normal_z=terrain.normal_z;
+ if(next.contact){
+  const double load=in.suspension_stiffness*next.penetration+
+                    in.suspension_damping*in.vertical_compression_rate;
+  if(!std::isfinite(load))return false;
+  next.normal_load=std::max(0.0,load);
+ }
+ out=next;
+ return true;
+}
 struct VehicleLoadTransferParameters {
  double mass=1500.0, gravity=9.80665, wheelbase=2.7, cg_height=0.55;
  double front_track=1.6, rear_track=1.6;
