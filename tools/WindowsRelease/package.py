@@ -22,11 +22,67 @@ def digest(f):
     return h.hexdigest()
 
 
+# Static rejection check for the bundled tools. A clean scan is not proof of
+# provenance or a substitute for review of the pinned FFmpeg build recipe.
+_MEDIA = ('media/ffmpeg.exe', 'media/ffprobe.exe')
+_FLAGS = (b'--enable-cuda', b'--enable-cuvid', b'--enable-ffnvcodec', b'--enable-nvdec',
+          b'--enable-nvenc', b'--enable-libnpp', b'--enable-libvmaf-cuda')
+_DLLS = (b'nvcuda.dll', b'nvcuvid.dll', b'nvencodeapi.dll', b'nvencodeapi64.dll',
+         b'cudart32_', b'cudart64_', b'cudart.dll')
+_MARKERS = _FLAGS + _DLLS + tuple(d.decode('ascii').encode('utf-16-le') for d in _DLLS)
+_CONFIG = (b'--enable-static', b'--enable-shared', b'--disable-autodetect')
+_OVERLAP = max(map(len, _MARKERS + _CONFIG)) - 1
+
+
+def check_media(z, names):
+    checksums = {}
+    errors = []
+    for info, name in zip(z.infolist(), names):
+        relative = name[len(APP):]
+        leaf = relative.rsplit('/', 1)[-1].rstrip(' .').casefold()
+        tool = relative in _MEDIA
+        if not tool and leaf in ('ffmpeg.exe', 'ffprobe.exe'):
+            raise ValueError(f'unexpected media tool: {relative}')
+        if not tool and not leaf.endswith('.dll'):
+            continue
+        # Check DLL names as well as their contents, including shared FFmpeg.
+        if any(d in leaf.encode() for d in _DLLS):
+            raise ValueError(f'prohibited NVIDIA runtime: {relative}')
+        sha = hashlib.sha256()
+        tail = b''
+        configured = False
+        found = set()
+        with z.open(info) as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b''):
+                if tool and not tail:
+                    pe = int.from_bytes(block[60:64], 'little')
+                    if not block.startswith(b'MZ') or pe < 64 or block[pe:pe+6] != b'PE\0\0\x64\x86':
+                        raise ValueError(f'invalid x64 media executable: {relative}')
+                if tool:
+                    sha.update(block)
+                window = tail + block.lower()
+                configured |= any(key in window for key in _CONFIG)
+                found.update(key.replace(b'\0', b'').decode('ascii')
+                             for key in _MARKERS if key in window)
+                tail = window[-_OVERLAP:]
+        if found:
+            errors.append(f'{relative}: ' + ', '.join(sorted(found)))
+        if tool:
+            if not configured:
+                errors.append(f'{relative}: no recognized FFmpeg build configuration')
+            checksums[relative] = sha.hexdigest()
+    if errors:
+        raise ValueError('unverified or NVIDIA-enabled media: ' + ' | '.join(errors))
+    return checksums
+
+
 def validate_sync(report):
     expected = dict(seconds=25200, markers=25200, sample_rate=48000, verified_frames=252000,
                     seek_resume_checks=30, windows_viewport_checks=30)
     if any(report.get(k) != v for k, v in expected.items()):
         raise ValueError('incomplete seven-hour Windows A/V verification')
+    if any(type(report.get(k)) is not int for k in ('min_offset_samples', 'max_offset_samples')):
+        raise ValueError('A/V offsets must be integer sample counts')
     if not -48 <= report['min_offset_samples'] <= report['max_offset_samples'] <= 48:
         raise ValueError('A/V marker drift exceeds 1 ms')
 
@@ -57,8 +113,9 @@ def assemble(folder, output, sha, run, ref):
         for name in REQUIRED:
             if APP + name not in names or z.infolist()[names.index(APP + name)].file_size == 0:
                 raise ValueError(f'missing component: {name}')
+        media = check_media(z, names)
     channel = 'main' if ref == 'refs/heads/main' else 'candidate'
-    manifest = dict(version=version, source=sha, ref=ref, run=run, channel=channel, sha256={})
+    manifest = dict(version=version, source=sha, ref=ref, run=run, channel=channel, media_sha256=media, sha256={})
     for path in files:
         with path.open('rb') as f:
             manifest['sha256'][path.name] = digest(f)
