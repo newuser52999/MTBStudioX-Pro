@@ -45,3 +45,10 @@ Implement and certify the shared foundation first. Then apply it in reverse depe
 ## Current limitations
 
 This first package is a small numerical foundation, not the completed MC1000 roadmap. It does not yet contain a full matrix package, arbitrary-precision arithmetic, nonlinear root suite, optimizer, ODE integrator, formal theorem prover, learned weights, or generator-specific solvers.
+
+## First-pass local verification record
+
+- Strict GCC 14.2 and Clang 17 builds were run for C++17 and C++20 with `-O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -fsanitize=undefined -fno-sanitize-recover=all`.
+- The mirrored standalone harness passed all four compiler/standard combinations.
+- Coverage included the twelve-domain catalogue invariant, checked division, robust norm/normalisation, dot product, compensated summation, interpolation, SPD Cholesky solve, asymmetric-matrix rejection, non-positive-definite rejection and 10,000 seeded SPD systems with known solutions.
+- This local harness was reconstructed from the committed source; it is not a substitute for compiling the exact repository test target on Windows/MSVC. Exact-source Windows CI and MSVC remain outstanding.
