@@ -98,6 +98,7 @@ inline AntiRollResult anti_roll_pair(const AntiRollParameters& p,
  if(!std::isfinite(force))return {bad,bad};
  return {-force,force};
 }
+inline SuspensionResult suspension_force(const SuspensionParameters& p,double length,double relative_speed) noexcept;
 struct FourCornerSuspensionParameters {
  SuspensionParameters front_left{},front_right{},rear_left{},rear_right{};
  AntiRollParameters front_anti_roll{},rear_anti_roll{};
