@@ -281,3 +281,5 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Products of inertia and a full non-diagonal inertia tensor are still not represented. This is a reduced rigid-body reference, not a production constraint solver.
 - Added tests for gyroscopic coupling under nonzero body angular velocity and world-to-body torque transformation with a 90-degree chassis yaw.
 - Strict isolated GCC C++17/C++20 tests for contact wrench and the earlier reduced chassis step passed; the latest body-frame/gyroscopic upgrade and combined suite have not yet been run end-to-end. MSVC and physical AMD validation remain outstanding.
+
+- During review, recalculated the gyroscopic regression from `omega x (I*omega)` and corrected the expected Z angular-velocity increment from -0.015 to -0.005 rad/s for the chosen state and 10 ms step. The corrected expected value follows the cross product `(1,2,0) x (2,6,0) = (0,0,2)`.
