@@ -410,7 +410,7 @@ int main(){
   in.force_x=2;in.force_y=3;in.force_z=4;
   in.contact_x=5;in.contact_y=6;in.contact_z=7;
   assert(compute_contact_wrench(in,out));
-  assert(near(out.torque_x,3*7-6*4));
+  assert(near(out.torque_x,6*4-7*3));
   assert(near(out.torque_y,7*2-5*4));
   assert(near(out.torque_z,5*3-6*2));
   // Non-finite input fails without modifying output.
