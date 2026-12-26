@@ -29,6 +29,27 @@ int main(){
  assert(!std::isfinite(relax_slip(0,1,1,0,.01)));
  assert(!std::isfinite(combined_slip_force(0,0,p,-1,.9).longitudinal));
  assert(!std::isfinite(suspension_force({-1,1,1},1,0).force_magnitude));
+ // Wheel torque integration: drive, tire reaction and brake must have consistent signs.
+ {
+  WheelRotationOutput out{123.0,456.0};
+  assert(step_wheel_rotation({10.0,2.0,20.0,0.0,0.0,0.0,.1},out));
+  assert(near(out.omega,11.0)&&near(out.net_axle_torque,20.0));
+  // Tire reaction torque opposes drive torque.
+  assert(step_wheel_rotation({10.0,2.0,20.0,0.0,10.0,0.0,.1},out));
+  assert(near(out.omega,10.5)&&near(out.net_axle_torque,10.0));
+  // Brake stops a slow wheel exactly instead of reversing it.
+  assert(step_wheel_rotation({1.0,1.0,0.0,100.0,0.0,0.0,.1},out));
+  assert(out.omega==0.0);
+  // Brake opposes reverse rotation too.
+  assert(step_wheel_rotation({-2.0,1.0,0.0,5.0,0.0,0.0,.1},out));
+  assert(near(out.omega,-1.5));
+  // Invalid inertia / brake input fails without changing output.
+  out={7.0,8.0};
+  assert(!step_wheel_rotation({1.0,0.0,0.0,1.0,0.0,0.0,.1},out));
+  assert(out.omega==7.0&&out.net_axle_torque==8.0);
+  assert(!step_wheel_rotation({1.0,1.0,0.0,-1.0,0.0,0.0,.1},out));
+  assert(out.omega==7.0&&out.net_axle_torque==8.0);
+ }
  // Four-corner vertical suspension: symmetric bump, roll response and transactional rejection.
  {
   FourCornerSuspensionParameters p4;
