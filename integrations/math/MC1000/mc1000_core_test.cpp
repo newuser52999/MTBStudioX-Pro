@@ -3,6 +3,7 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 using namespace mtb::math::mc1000;
@@ -45,4 +46,37 @@ int main() {
     Mat3 indefinite{{{1.0,2.0,0.0},{2.0,1.0,0.0},{0.0,0.0,1.0}}};
     assert(solve_spd3(indefinite,{1.0,1.0,1.0}).status==Status::NotPositiveDefinite);
     assert(solve_spd3(a,{std::numeric_limits<double>::infinity(),0.0,0.0}).status==Status::InvalidInput);
+
+    // Seeded SPD matrices generated as L*L^T; recover known solutions.
+    std::uint64_t state=0x4d434231303030ull;
+    auto random_unit=[&]() {
+        state^=state<<13; state^=state>>7; state^=state<<17;
+        return static_cast<double>(state>>11)/9007199254740992.0;
+    };
+    for (int sample=0;sample<10000;++sample) {
+        const double l00=0.5+random_unit()*3.0;
+        const double l11=0.5+random_unit()*3.0;
+        const double l22=0.5+random_unit()*3.0;
+        const double l10=(random_unit()-0.5)*2.0;
+        const double l20=(random_unit()-0.5)*2.0;
+        const double l21=(random_unit()-0.5)*2.0;
+        Mat3 matrix{{
+            {l00*l00,l00*l10,l00*l20},
+            {l00*l10,l10*l10+l11*l11,l10*l20+l11*l21},
+            {l00*l20,l10*l20+l11*l21,l20*l20+l21*l21+l22*l22}
+        }};
+        const Vec3 expected{(random_unit()-0.5)*4.0,
+                            (random_unit()-0.5)*4.0,
+                            (random_unit()-0.5)*4.0};
+        const Vec3 rhs{
+            matrix.m[0][0]*expected.x+matrix.m[0][1]*expected.y+matrix.m[0][2]*expected.z,
+            matrix.m[1][0]*expected.x+matrix.m[1][1]*expected.y+matrix.m[1][2]*expected.z,
+            matrix.m[2][0]*expected.x+matrix.m[2][1]*expected.y+matrix.m[2][2]*expected.z
+        };
+        const auto solved=solve_spd3(matrix,rhs);
+        assert(solved.status==Status::Ok);
+        assert(near(solved.value.x,expected.x,2e-11));
+        assert(near(solved.value.y,expected.y,2e-11));
+        assert(near(solved.value.z,expected.z,2e-11));
+    }
 }
