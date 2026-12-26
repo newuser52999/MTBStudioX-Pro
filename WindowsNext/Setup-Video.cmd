@@ -18,6 +18,6 @@ pause
 exit /b 0
 :manual
 echo Place the verified MTBStudioX FFmpeg package in media\ or ffmpeg.exe beside the app.
-echo Download options at https://ffmpeg.org/download.html
+echo Obtain the hash-pinned MTBStudioX FFmpeg archive and follow tools\ffmpeg\README.md
 pause
 exit /b 1
