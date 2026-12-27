@@ -1,4 +1,5 @@
 #include <windows.h>
+#include "preview_host.hpp"
 #include "video_menu.hpp"
 #include "../Core/cpp20_check.hpp"
 #include "../Core/utf8_path.hpp"
@@ -508,11 +509,9 @@ static HWND status_label=nullptr;
 #include <iterator>
 #include <filesystem>
 #include <shlobj.h>
-static std::filesystem::path config_path(){
- PWSTR raw=nullptr;
- if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)))return {};
- std::filesystem::path p(raw);CoTaskMemFree(raw);return p/L"MTBStudioX"/L"WindowsNext"/L"settings.txt";
-}
+static mtb::showcase::Host showcase_host;
+static constexpr unsigned showcase_base=45600;
+static std::filesystem::path config_path(){return mtb::showcase::settings_path();}
 // The panel manager: which of the window's panels are shown. Each panel is a
 // band of the window for now; hiding one closes its gap.
 static mtb::character::CharacterModel character_model; // the builder edits this
@@ -678,6 +677,11 @@ static void build_menu(HWND w){
  AppendMenuW(view,MF_SEPARATOR,0,nullptr);
  AppendMenuW(view,MF_STRING,panel_menu_studio,L"Studio layout (workspace, page, inspector)");
  AppendMenuW(bar,MF_POPUP,reinterpret_cast<UINT_PTR>(view),L"&View");
+ if(HMENU previews=CreatePopupMenu()){
+  unsigned id=showcase_base;
+  for(const auto& entry:mtb::showcase::scenes)AppendMenuW(previews,MF_STRING,id++,entry.title);
+  if(!AppendMenuW(bar,MF_POPUP,reinterpret_cast<UINT_PTR>(previews),L"AI &previews"))DestroyMenu(previews);
+ }
  if(!SetMenu(w,bar))DestroyMenu(bar);
 }
 static void refresh_menu(HWND w){
@@ -1188,6 +1192,14 @@ static std::wstring studio_inspector_text(){
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
  static mtb::video::Menu video_menu;
+ if(m==WM_COMMAND&&!b&&LOWORD(a)>=showcase_base&&LOWORD(a)<showcase_base+mtb::showcase::scenes.size()){
+  const auto scene=mtb::showcase::scenes[LOWORD(a)-showcase_base].scene;
+  if(scene==mtb::showcase::Scene::Dojo&&fighting_preview_active)
+   MessageBoxW(w,L"Stop the roster test before sparring.",L"AI previews",MB_OK);
+  else if(!showcase_host.open(w,scene,config_path()))
+   MessageBoxW(w,L"Could not open this preview.",L"AI previews",MB_OK|MB_ICONERROR);
+  return 0;
+ }
  if(video_menu.handle(w,m,a,b,viewport,dx12,frame_ok&&!resizing&&IsWindowVisible(viewport_window)))return 0;
  if(video_menu.recording()&&m==WM_COMMAND&&(LOWORD(a)==111||LOWORD(a)==107)){MessageBoxW(w,L"Stop recording before changing graphics or resizing.",L"Video",MB_OK);return 0;}
  if(studio_mode&&m==WM_SIZE){apply_studio_layout(w);return 0;}
@@ -3562,6 +3574,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
 #endif
  for(unsigned i=0;i<4;++i){selected_inputs[i]=player_providers.read(i,{states[i],sdl_states[i],custom_bridge.read(i)});mtb::input::map_gamepad(selected_inputs[i],controller_profiles[i].mapping,mapped_inputs[i]);}
   hybrid_engine.update_inputs(selected_inputs);
+  showcase_host.update(selected_inputs[0]);
   if(hybrid_engine.project().open()){
    static bool previous_primary=false,previous_jump=false,previous_interact=false;
    const auto& actions=hybrid_engine.routed_inputs()[0];
@@ -3884,6 +3897,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_DESTROY){
+  showcase_host.close();
  stop_spoken_preview();
 #ifdef MTB_ENABLE_SDL3
  sdl_devices.stop();

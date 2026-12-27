@@ -1,4 +1,7 @@
 #include "main_window.hpp"
+#ifdef _WIN32
+#include "preview_menu.hpp"
+#endif
 #include "claude_prompt.hpp"
 #include "cinema_dialog.hpp"
 #include "project_wizard.hpp"
@@ -467,6 +470,9 @@ void MainWindow::build_menus(){
   auto* a=ws->addAction(glyph_icon(studio_icons[i]),tr(studio_name(Studio(i))),this,[this,i]{if(doc_.is_open())select_studio(i);});
   a->setShortcut(QKeySequence(Qt::CTRL|Qt::Key(Qt::Key_0+(i+1)%10)));
  }
+#ifdef _WIN32
+ install_preview_menu(this);
+#endif
  auto* help=menuBar()->addMenu(tr("&Help"));
  help->addAction(tr("&About and licences"),this,[this]{
   QMessageBox::about(this,tr("About MTBStudioX Pro Editor"),
@@ -928,6 +934,9 @@ int MainWindow::run_self_test(const QString& folder){
  self_test_=true;
  QString report;bool ok=true;
  auto step=[&](const QString& name,bool passed){report+=QStringLiteral("%1 %2\n").arg(passed?"PASS":"FAIL",name);ok=ok&&passed;};
+#ifdef _WIN32
+ step(QStringLiteral("Native AI previews"),check_preview_menu(this));
+#endif
  QDir root(folder);root.removeRecursively();QDir().mkpath(folder);
  QDir().mkpath(root.absoluteFilePath("screens"));
  auto shot=[&](const QString& name){QApplication::processEvents();grab().save(root.absoluteFilePath(QStringLiteral("screens/%1.png").arg(name)));};

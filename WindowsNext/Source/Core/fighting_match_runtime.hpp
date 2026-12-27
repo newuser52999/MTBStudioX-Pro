@@ -27,7 +27,18 @@ public:
  bool add_command(unsigned team,CommandAction action){return team>=1&&team<=2&&dispatch_.add(team-1,std::move(action));}
  bool select_next(unsigned team,unsigned slot){return roster_.select_next(team,slot);}
  bool attacking(unsigned team)const{return team>=1&&team<=2&&moves_[team-1].active_move()!=0;}
+ std::uint64_t move_id(unsigned team)const{return team>=1&&team<=2?moves_[team-1].active_move():0;}
+ unsigned move_age(unsigned team)const{return team>=1&&team<=2?moves_[team-1].age():0;}
  const RosterHealth& roster()const{return roster_;}
+ // Apply both fighters' guard choices before resolving either attack.
+ bool set_guard(unsigned team,bool guard){
+  if(team<1||team>2)return false;
+  const auto current=roster_.active_health(team);
+  if(!current)return false;
+  auto updated=*current;
+  updated.blocking=guard&&!attacking(team);
+  return roster_.commit_health(team,roster_.round().active(team),updated);
+ }
  bool tick(unsigned team,std::uint64_t frame,const mtb::input::GamepadState& input,const HitboxWorld& world,std::uint64_t attackbox,std::uint64_t opponent_hurtbox,unsigned amount){
  if(team>=1&&team<=2)last_[team-1]={};
  if(team<1||team>2||roster_.round().state()!=RoundState::Fighting||!roster_.active_health(team))return false;
