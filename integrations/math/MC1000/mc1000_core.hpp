@@ -79,8 +79,21 @@ inline ScalarResult norm(Vec3 v) noexcept {
 inline Vec3Result normalize(Vec3 v, double minimum_norm=0.0) noexcept {
     if (!finite(minimum_norm)||minimum_norm<0.0||
         !finite(v.x)||!finite(v.y)||!finite(v.z)) return {Status::InvalidInput,{}};
+    // Near the limits, the length can round to a subnormal or exceed DBL_MAX
+    // even though the direction is representable. Compare in scaled units.
+    const double scale=(std::max)({std::abs(v.x),std::abs(v.y),std::abs(v.z)});
+    if (scale==0.0) return {Status::Degenerate,{}};
+    if (scale<std::numeric_limits<double>::min() ||
+        scale>std::numeric_limits<double>::max()/2.0) {
+        v={v.x/scale,v.y/scale,v.z/scale};
+        // The scaled length lies in [1,sqrt(3)]. Bound the ratio before division.
+        if (minimum_norm<scale) minimum_norm=0.0;
+        else {
+            if (minimum_norm-scale>=scale) return {Status::Degenerate,{}};
+            minimum_norm/=scale;
+        }
+    }
     const double length=std::hypot(std::hypot(v.x,v.y),v.z);
-    if (!finite(length)) return {Status::Overflow,{}};
     if (!(length>minimum_norm)) return {Status::Degenerate,{}};
     const Vec3 result{v.x/length,v.y/length,v.z/length};
     if (!finite(result.x)||!finite(result.y)||!finite(result.z)) return {Status::Overflow,{}};
@@ -108,7 +121,11 @@ ScalarResult compensated_sum(Iterator first, Iterator last) noexcept {
 
 inline ScalarResult lerp(double a,double b,double t) noexcept {
     if (!finite(a)||!finite(b)||!finite(t)) return {Status::InvalidInput,0.0};
-    const double value=std::fma(t,b-a,a);
+    if (t==0.0) return {Status::Ok,a};
+    if (t==1.0) return {Status::Ok,b};
+    // With opposite signs b-a may overflow even for a finite midpoint.
+    const bool opposite=(a<0.0 && b>0.0) || (a>0.0 && b<0.0);
+    const double value=opposite ? std::fma(t,b,std::fma(-t,a,a)) : std::fma(t,b-a,a);
     if (!finite(value)) return {Status::Overflow,0.0};
     return {Status::Ok,value};
 }

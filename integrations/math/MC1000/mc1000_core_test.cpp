@@ -34,6 +34,27 @@ int main() {
     auto lv=lerp(2.0,6.0,.25); assert(lv.status==Status::Ok&&near(lv.value,3.0));
     assert(lerp(1.0,2.0,std::numeric_limits<double>::quiet_NaN()).status==Status::InvalidInput);
 
+    const double high=std::numeric_limits<double>::max();
+    const double low=std::numeric_limits<double>::denorm_min();
+    for (double scale : {low,high}) {
+        const Vec3 diagonal{scale,-scale,0.0};
+        const auto dir=normalize(diagonal,scale);
+        assert(dir.status==Status::Ok && near(norm(dir.value).value,1.0));
+        assert(near(dir.value.x,std::sqrt(0.5)) && dir.value.y==-dir.value.x);
+        assert(normalize({scale,0.0,0.0},scale).status==Status::Degenerate);
+    }
+    assert(normalize({low,low,0.0},2.0*low).status==Status::Degenerate);
+    assert(normalize({low,low,0.0},high).status==Status::Degenerate);
+    assert(norm({high,high,0.0}).status==Status::Overflow);
+    for (double end : {high,-high}) {
+        const auto mid=lerp(-end,end,0.5);
+        assert(mid.status==Status::Ok && mid.value==0.0);
+        assert(lerp(-end,end,0.0).value==-end && lerp(-end,end,1.0).value==end);
+        assert(near(lerp(-end,end,0.25).value,-end/2.0));
+        assert(lerp(-end,end,2.0).status==Status::Overflow);
+    }
+    assert(lerp(high,1.0,1.0).value==1.0);
+
     Mat3 a{{{4.0,1.0,1.0},{1.0,3.0,0.0},{1.0,0.0,2.0}}};
     auto x=solve_spd3(a,{6.0,7.0,5.0});
     assert(x.status==Status::Ok);
