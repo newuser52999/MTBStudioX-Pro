@@ -3,6 +3,7 @@
 #include <array>
 #include <chrono>
 #include <iostream>
+#include <limits>
 #include <random>
 
 namespace mc=mtb::math::mc1000;
@@ -119,12 +120,23 @@ static bool vectors(mc::Compute& engine,bool software) {
     input[2]={1e-260,1e-260,0};
     input[65535]={INFINITY,0,0};
     input[65536]={1.6e308,1.6e308,0};
+    const double tiny=std::numeric_limits<double>::denorm_min();
+    input[65537]={tiny,-tiny,0};
     input.back()={1e290,-1e290,1e290};
     const auto expected=engine.vectors_ready() ?
         (software ? mc::Route::SoftwareTest : mc::Route::Amd) : mc::Route::Cpu;
     auto start=Clock::now();
     if (engine.project(input,axis,results)!=expected || results.size()!=input.size()) return false;
     const double elapsed=ms(start);
+    // Check extreme directions independently of the CPU reference.
+    const double diagonal=std::sqrt(0.5);
+    for (std::size_t i : {65536u,65537u}) {
+        const auto& p=results[i];
+        const double y=i==65536 ? diagonal : -diagonal;
+        if (!(p.status==static_cast<double>(mc::Status::Ok) &&
+              std::abs(p.normal.x-diagonal)<=1e-12 && std::abs(p.normal.y-y)<=1e-12 &&
+              p.normal.z==0.0)) return false;
+    }
     std::vector<mc::Projection> reference(input.size());
     start=Clock::now();
     for (std::size_t i=0;i<input.size();++i) reference[i]=mc::reference_projection(input[i],axis);

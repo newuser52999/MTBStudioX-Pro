@@ -186,7 +186,9 @@ struct Compute::Impl {
     }
     bool check_vectors() {
         const double big=(std::numeric_limits<double>::max)();
-        const Vec3 src[]={{3,4,12},{0,0,0},{big,0,0},{big,big,0},{NAN,1,0},{1e-300,1e-300,0}};
+        const double tiny=std::numeric_limits<double>::denorm_min();
+        const Vec3 src[]={{3,4,12},{0,0,0},{big,0,0},{big,big,0},{NAN,1,0},
+                          {1e-300,1e-300,0},{tiny,-tiny,0}};
         const Vec3 axis={0.25,-0.5,0.75};
         constexpr std::size_t n=sizeof(src)/sizeof(Vec3);
         Projection got[n]{};

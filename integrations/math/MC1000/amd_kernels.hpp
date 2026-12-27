@@ -32,6 +32,10 @@ __kernel void project_normals(__global const double *src, __global double *dst,
     double value = 0.;
     double status = 1.; // InvalidInput
     if (all(isfinite(v))) {
+        // Match normalize() when the raw length would underflow or overflow.
+        double scale = fmax(fabs(v.x), fmax(fabs(v.y), fabs(v.z)));
+        if (scale > 0. && (scale < DBL_MIN || scale > DBL_MAX / 2.))
+            v /= scale;
         double len = hypot(hypot(v.x,v.y),v.z);
         if (!isfinite(len)) status = 3.; // Overflow
         else if (len == 0.) status = 2.; // Degenerate
