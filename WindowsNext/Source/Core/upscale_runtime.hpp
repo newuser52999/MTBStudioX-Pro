@@ -1,5 +1,6 @@
 #pragma once
 #include "cpu_upscale.hpp"
+#include "unified_resolution.hpp"
 #include <functional>
 #include "upscale_selection.hpp"
 namespace mtb::upscale {
