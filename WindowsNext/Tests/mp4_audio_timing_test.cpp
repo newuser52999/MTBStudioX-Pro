@@ -294,7 +294,25 @@ void broken(){
  }
 }
 
-void fuzz(){
+void cache_boundaries(){
+ const std::string good=movie(Spec{});
+ mtb::media::Mp4AudioTiming timing;
+ const std::size_t sizes[]={1048575,1048576,1048577,2097152};
+ for(const auto size:sizes){
+  const auto file=good+box("free",std::string(size-good.size()-8,'\0'));
+  const auto expected=timing.leading_silence_memory(file,48000);
+  const auto count=timing.samples();
+  check(expected==2530000&&count==31*1024,"cache: reference");
+  check(timing.leading_silence(write(file),48000)==expected&&
+        timing.samples()==count,"cache: file and memory agree");
+ }
+ check(timing.leading_silence_memory("",48000)==0&&
+       timing.samples()==0,"cache: empty memory resets state");
+ check(timing.leading_silence(write(good),48000)==2530000&&
+       timing.samples()==31*1024,"cache: small file after large file");
+}
+
+void fuzz(bool full_file_replay){
  std::mt19937_64 rng(20261219);
  std::vector<std::string> seeds;
  for(unsigned v=0;v<8;++v){
@@ -320,11 +338,18 @@ void fuzz(){
    }
   }
   mtb::media::Mp4AudioTiming timing;
-  const auto path=write(file);
-  const auto d1=timing.leading_silence(path,48000);
+  const auto d1=timing.leading_silence_memory(file,48000);
   const auto s1=timing.samples();
-  const auto d2=timing.leading_silence(path,48000);
+  const auto d2=timing.leading_silence_memory(file,48000);
   const auto s2=timing.samples();
+  // Sample disk parity in CTest. Retain exhaustive disk replay for local verification.
+  if(full_file_replay||i%100==0){
+   const auto path=write(file);
+   const auto fd=timing.leading_silence(path,48000);
+   const auto fsamples=timing.samples();
+   if(fd!=d1||fsamples!=s1)++bad;
+   if(full_file_replay&&(timing.leading_silence(path,48000)!=d2||timing.samples()!=s2))++bad;
+  }
   const bool ok=d1>=0&&d1<=864000000000LL&&d1==d2&&s1==s2&&(!s1||d1>0)&&s1%1024==0;
   if(!ok&&++bad<=5)std::printf("  fuzz %d: delay %lld samples %llu\n",i,
      static_cast<long long>(d1),static_cast<unsigned long long>(s1));
@@ -336,13 +361,16 @@ void fuzz(){
 }
 } // namespace
 
-int main(){
+int main(int argc,char** argv){
+ const bool full_file_replay=argc==2&&std::string_view(argv[1])=="--full-file-replay";
+ if(argc!=1&&!full_file_replay)return 2;
  fixtures();
  layouts();
  left_to_decoder();
  delay_without_count();
  broken();
- fuzz();
+ cache_boundaries();
+ fuzz(full_file_replay);
  std::error_code ec;
  fs::remove_all(scratch(),ec);
  std::printf("%d checks, %d failures\n",checks,failures);

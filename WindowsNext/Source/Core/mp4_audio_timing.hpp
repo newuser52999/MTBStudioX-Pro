@@ -3,6 +3,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <vector>
+#include <string_view>
 
 namespace mtb::media {
 // Some readers rebase decoded audio to zero and discard a leading empty
@@ -11,10 +13,24 @@ namespace mtb::media {
 class Mp4AudioTiming {
  struct Box {std::uint64_t begin=0,end=0;};
  std::ifstream input_;
+ std::vector<unsigned char> small_file_;
+ std::string_view memory_;
  std::uint64_t samples_=0;
  unsigned remaining_=8192;
  bool read(Box box,std::uint64_t offset,unsigned char* out,unsigned count){
   if(offset>box.end-box.begin||count>box.end-box.begin-offset)return false;
+  if(!memory_.empty()){
+   const auto pos=box.begin+offset;
+   if(pos>memory_.size()||count>memory_.size()-pos)return false;
+   std::memcpy(out,memory_.data()+static_cast<std::size_t>(pos),count);
+   return true;
+  }
+  if(!small_file_.empty()){
+   const auto pos=box.begin+offset;
+   if(pos>small_file_.size()||count>small_file_.size()-pos)return false;
+   std::memcpy(out,small_file_.data()+static_cast<std::size_t>(pos),count);
+   return true;
+  }
   input_.seekg(static_cast<std::streamoff>(box.begin+offset));
   return bool(input_.read(reinterpret_cast<char*>(out),count));
  }
@@ -48,10 +64,32 @@ public:
  // decoder timestamps authoritative.
  std::uint64_t samples()const{return samples_;}
  std::int64_t leading_silence(const std::filesystem::path& file,unsigned rate){
-  samples_=0;remaining_=8192;
+  samples_=0;remaining_=8192;small_file_.clear();memory_={};
   if(input_.is_open())input_.close();
   input_.open(file,std::ios::binary|std::ios::ate);
   const std::streamoff size=input_.tellg();
+  if(size<8)return 0;
+  if(size<=1048576){
+   small_file_.resize(static_cast<std::size_t>(size));
+   input_.seekg(0);
+   if(!input_.read(reinterpret_cast<char*>(small_file_.data()),size)){
+    small_file_.clear();
+    return 0;
+   }
+   input_.close();
+  }
+  return parse(static_cast<std::uint64_t>(size),rate);
+ }
+ std::int64_t leading_silence_memory(std::string_view bytes,unsigned rate){
+  samples_=0;remaining_=8192;small_file_.clear();
+  if(input_.is_open())input_.close();
+  memory_=bytes;
+  const auto result=parse(bytes.size(),rate);
+  memory_={};
+  return result;
+ }
+private:
+ std::int64_t parse(std::uint64_t size,unsigned rate){
   if(size<8)return 0;
   Box movie,header,track;
   unsigned char data[28]{};
