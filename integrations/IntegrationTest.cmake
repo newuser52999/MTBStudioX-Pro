@@ -1,0 +1,10 @@
+# Keep Release checks active only on test executables, including standalone builds.
+set(MTB_INTEGRATION_ASSERT_HEADER "${CMAKE_CURRENT_LIST_DIR}/test_assertions.hpp")
+function(mtb_register_integration_test target)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE "/FI${MTB_INTEGRATION_ASSERT_HEADER}")
+  else()
+    target_compile_options(${target} PRIVATE -UNDEBUG)
+  endif()
+  add_test(NAME ${target} COMMAND ${target})
+endfunction()

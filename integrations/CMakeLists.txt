@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.16)
+project(MTBIntegrationTests LANGUAGES CXX)
+include(CTest)
+
+if(BUILD_TESTING)
+  add_subdirectory(HybridAI)
+  add_subdirectory(ForMesh3D/provider)
+  add_subdirectory(GeometryProviderRegistry)
+  add_subdirectory(V2UP/provider)
+  add_subdirectory(UpscaleRegistry)
+endif()
