@@ -2,6 +2,10 @@
 #include <iostream>
 #include <sstream>
 
+#if defined(MTB_MSVC_CXX26_PREVIEW)
+static_assert(_MSVC_LANG > 202302L, "MSVC preview mode was overridden after configuration");
+#endif
+
 using mtb::math::mc1000::hm_aml::Decimal;
 
 static Decimal read_number(std::istream& input) {

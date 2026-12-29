@@ -112,6 +112,9 @@ and returns a nonzero exit code.
 - `dot 2 3 4 5` returns 26. Adjacent numbers form each product.
 
 CMake probes for a post-C++23 dialect when it advertises cxx_std_26.
+On MSVC it also checks /std:c++latest when necessary and requires a
+language version newer than C++23. The full regression suite exercises
+the calculator through standard input, including a 100,000-digit carry.
 The native Windows engine, calculator and compute check use that mode
 when available. MathChecks also runs its five baseline checks under C++26
 in addition to C++17 and C++20. This can include preview compilers.

@@ -14,6 +14,10 @@
 #include <dlfcn.h>
 #endif
 
+#if defined(MTB_MSVC_CXX26_PREVIEW)
+static_assert(_MSVC_LANG > 202302L, "MSVC preview mode was overridden after configuration");
+#endif
+
 namespace mtb::math::mc1000 {
 namespace {
 // Resolve only the system loader. A missing ICD must not prevent app startup.
