@@ -86,6 +86,15 @@ int main()
             VideoSourceStatus::OutsideProject) return 16;
     }
 
+    // Catalog strings must stay UTF-8 even with C++20/26 char8_t paths.
+    const std::string clip = "Media/caf\xC3\xA9.mp4";
+    const auto path = root / mtb::utf8_path(clip);
+    { std::ofstream file(path, std::ios::binary); file << "video"; }
+    if (!assets.rename(700, "Source footage", clip)) return 17;
+    const auto imported = resolver.resolve(assets, 700);
+    if (!imported || imported.relative_path != clip ||
+        imported.absolute_path != fs::canonical(path)) return 18;
+
     fs::remove_all(root, ec);
     fs::remove(outside, ec);
     return 0;

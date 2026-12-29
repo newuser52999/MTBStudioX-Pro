@@ -60,11 +60,46 @@ inline ScalarResult divide(double numerator, double denominator) noexcept {
     return {Status::Ok, value};
 }
 
-// Fused multiply-add reduces one rounding step in the dot-product accumulation.
+// HM / High Math Advanced Algorithms. Use binary64 even on platforms
+// where long double has no more precision than double.
+namespace hm_aml {
+// FastTwoSum with the larger operand first. Requires a finite rounded sum.
+inline double sum_error(double x,double y,double sum) noexcept {
+    return std::abs(x)>=std::abs(y) ? (x-sum)+y : (y-sum)+x;
+}
+
+inline double difference_of_products(double a,double b,double c,double d) noexcept {
+    const double cd=c*d;
+    return std::fma(a,b,-cd)+std::fma(-c,d,cd);
+}
+
+// Retain product and addition residuals. Keep this operation order in
+// the OpenCL kernel. Inputs must be finite. This is compensated binary64.
+inline double dot3(Vec3 a,Vec3 b) noexcept {
+    const double x=a.x*b.x, y=a.y*b.y, z=a.z*b.z;
+    if (!finite(x)||!finite(y)||!finite(z))
+        return std::fma(a.x,b.x,std::fma(a.y,b.y,z));
+    double second=y, last=z;
+    double pair=x+second;
+    if (!finite(pair)) {
+        // A third term of the opposite sign can keep the result finite.
+        second=z;
+        last=y;
+        pair=x+second;
+        if (!finite(pair)) return pair;
+    }
+    const double total=pair+last;
+    if (!finite(total)) return total;
+    const double products=(std::fma(a.x,b.x,-x)+std::fma(a.y,b.y,-y))+std::fma(a.z,b.z,-z);
+    const double additions=sum_error(x,second,pair)+sum_error(pair,last,total);
+    return total+(products+additions);
+}
+} // namespace hm_aml
+
 inline ScalarResult dot(Vec3 a, Vec3 b) noexcept {
     const double v[] = {a.x,a.y,a.z,b.x,b.y,b.z};
     for (double x : v) if (!finite(x)) return {Status::InvalidInput, 0.0};
-    const double value = std::fma(a.x,b.x,std::fma(a.y,b.y,a.z*b.z));
+    const double value = hm_aml::dot3(a,b);
     if (!finite(value)) return {Status::Overflow, 0.0};
     return {Status::Ok,value};
 }
@@ -109,8 +144,7 @@ ScalarResult compensated_sum(Iterator first, Iterator last) noexcept {
         if (!finite(x)) return {Status::InvalidInput,0.0};
         const double next=sum+x;
         if (!finite(next)) return {Status::Overflow,0.0};
-        if (std::abs(sum)>=std::abs(x)) correction+=(sum-next)+x;
-        else correction+=(x-next)+sum;
+        correction+=hm_aml::sum_error(sum,x,next);
         if (!finite(correction)) return {Status::Overflow,0.0};
         sum=next;
     }

@@ -1,4 +1,5 @@
 #include "mc1000_core.hpp"
+#include "hm_decimal.hpp"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -10,7 +11,32 @@ using namespace mtb::math::mc1000;
 static bool near(double a,double b,double tol=1e-12) {
     return std::isfinite(a)&&std::isfinite(b)&&std::abs(a-b)<=tol*(1.0+(std::max)(std::abs(a),std::abs(b)));
 }
+static void check_exact_decimal() {
+    using hm_aml::Decimal;
+    const std::string zeros(100000, '0');
+    const Decimal large("1" + zeros);
+    const Decimal small("." + zeros + "1");
+    assert((large - Decimal("1")).str() == std::string(zeros.size(), '9'));
+    assert(((large + small) - large).str() == "0." + zeros + "1");
+    assert((large * small).str() == "0.1");
+    assert((Decimal("-.050") * Decimal("+000.20")).str() == "-0.01");
+    assert((Decimal("0.1") + Decimal(".2")).str() == "0.3");
+    assert((Decimal{} + Decimal("-.02")).str() == "-0.02");
+    assert((Decimal("-.02") + Decimal{}).str() == "-0.02");
+    assert((Decimal{} - Decimal(".0001")).str() == "-0.0001");
+    assert((Decimal("-0") - Decimal("-.0")).str() == "0");
+    assert((Decimal("-9.99") - Decimal(".01")).str() == "-10");
+    assert((Decimal("999") * Decimal("999")).str() == "998001");
+    for (auto bad : {"", "-", "+.", "NaN", "1e5", "0..0", "1 2", "--10"}) {
+        try {
+            (void)Decimal(bad);
+            assert(false);
+        } catch (const std::invalid_argument&) {}
+    }
+}
+
 int main() {
+    check_exact_decimal();
     static_assert(domains.size()==12,"MC1000 domain catalog must contain twelve domains");
     for (const auto& d:domains) assert(d.name && d.maturity==Maturity::Catalogued);
 
@@ -36,6 +62,24 @@ int main() {
 
     const double high=std::numeric_limits<double>::max();
     const double low=std::numeric_limits<double>::denorm_min();
+    // HM: opposing components must not erase a smaller projection, in any order.
+    for (int e=54;e<=1023;++e) {
+        const double large=std::ldexp(1.0,e);
+        std::array<double,3> terms{{-large,1.0,large}};
+        do {
+            const auto q=dot({1,1,1},{terms[0],terms[1],terms[2]});
+            assert(q.status==Status::Ok && q.value==1.0);
+        } while (std::next_permutation(terms.begin(),terms.end()));
+    }
+    // Both products round to one. Their exact difference is -2^-54.
+    const double delta=std::ldexp(1.0,-27);
+    const auto residual=dot({-1,0,1+delta},{1,0,1-delta});
+    assert(residual.status==Status::Ok && residual.value==-delta*delta);
+    assert(dot({1,1,1},{-high,high,high}).value==high);
+    assert(dot({1,1,1},{high,high,high}).status==Status::Overflow);
+    assert(dot({high,0,0},{2,0,0}).status==Status::Overflow);
+    assert(dot({1,1,1},{high,low,-high}).value==low);
+    assert(dot({NAN,1,0},{1,1,0}).status==Status::InvalidInput);
     for (double scale : {low,high}) {
         const Vec3 diagonal{scale,-scale,0.0};
         const auto dir=normalize(diagonal,scale);

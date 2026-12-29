@@ -185,6 +185,14 @@ struct Compute::Impl {
         return true;
     }
     bool check_vectors() {
+        // Reject drivers that reassociate away the HM correction. Image
+        // compute stays independent of the FP64 projection check.
+        const Vec3 diagonal{1,1,1};
+        Projection projected{};
+        const double large=std::ldexp(1.0,60);
+        if (!run(vectors,&diagonal,sizeof(diagonal),&projected,sizeof(projected),1,0,large,1.0,-large)
+            || projected.status!=0.0 || !(std::abs(projected.value-1.0/std::sqrt(3.0))<=1e-12))
+            return false;
         const double big=(std::numeric_limits<double>::max)();
         const double tiny=std::numeric_limits<double>::denorm_min();
         const Vec3 src[]={{3,4,12},{0,0,0},{big,0,0},{big,big,0},{NAN,1,0},

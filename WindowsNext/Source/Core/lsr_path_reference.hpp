@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <vector>
+#include "../../../integrations/math/MC1000/mc1000_core.hpp"
 namespace mtb::lsr {
 struct Vec3 {
  double x=0,y=0,z=0;
@@ -15,7 +16,11 @@ struct Vec3 {
  Vec3 mul(Vec3 b)const{return {x*b.x,y*b.y,z*b.z};}
 };
 inline double dot(Vec3 a,Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
-inline Vec3 cross(Vec3 a,Vec3 b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+inline Vec3 cross(Vec3 a,Vec3 b){
+ using math::mc1000::hm_aml::difference_of_products;
+ return {difference_of_products(a.y,b.z,a.z,b.y),difference_of_products(a.z,b.x,a.x,b.z),
+         difference_of_products(a.x,b.y,a.y,b.x)};
+}
 inline Vec3 unit(Vec3 v){
  // Scale before squaring, including subnormal inputs and vectors whose
  // Euclidean length is larger than the largest representable double.
@@ -55,7 +60,8 @@ inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double f
  std::frexp(magnitude,&direction_exponent);
  direction={std::scalbn(direction.x,-direction_exponent),std::scalbn(direction.y,-direction_exponent),std::scalbn(direction.z,-direction_exponent)};
  double a=dot(direction,direction);
- double b=dot(oc,direction);
+ // A grazing ray can cancel along two axes. Retain its inward component.
+ double b=math::mc1000::hm_aml::dot3({oc.x,oc.y,oc.z},{direction.x,direction.y,direction.z});
  // Factor the largest coordinate's difference of squares before summing
  // the remaining squares, preserving small offsets near the sphere surface.
  Vec3 absolute{std::abs(oc.x),std::abs(oc.y),std::abs(oc.z)};
@@ -68,25 +74,25 @@ inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double f
  a=std::scalbn(a,-exponent);b=std::scalbn(b,-exponent);c=std::scalbn(c,-exponent);
  if(!(a>0))return false;
  const double ac=a*c;
- double discriminant=std::fma(b,b,-ac)+std::fma(-a,c,ac);
+ double discriminant=math::mc1000::hm_aml::difference_of_products(b,b,a,c);
  // A compensated coefficient discriminant cannot recover radius information
  // already rounded out of c. Near cancellation, use the geometric identity
  // b*b-a*c = a*r*r - |oc cross direction|^2 in the same binary scale.
- if(std::abs(discriminant)<=0.125*((std::max)(b*b,std::abs(ac)))){
+ if(c!=0.0 && std::abs(discriminant)<=0.125*((std::max)(b*b,std::abs(ac)))){
   const int half=exponent/2;
   const auto scaled=[](Vec3 v,int e){return Vec3{std::scalbn(v.x,e),std::scalbn(v.y,e),std::scalbn(v.z,e)};};
   const Vec3 o=scaled(oc,-half),d=scaled(direction,half-exponent);
-  const auto diff_product=[](double x,double y,double z,double w){
-   const double zw=z*w;return std::fma(x,y,-zw)+std::fma(-z,w,zw);
-  };
-  const Vec3 perpendicular{diff_product(o.y,d.z,o.z,d.y),diff_product(o.z,d.x,o.x,d.z),diff_product(o.x,d.y,o.y,d.x)};
+  const Vec3 perpendicular=cross(o,d);
   const double scaled_radius=std::scalbn(radius,-half);
   const double radius_squared=std::scalbn(scaled_radius*scaled_radius,2*half-exponent);
   const double perpendicular_squared=dot(perpendicular,perpendicular);
   discriminant=std::fma(a,radius_squared,-perpendicular_squared);
  }
  if(!(discriminant>=0)||!std::isfinite(discriminant))return false;
- const double sd=std::sqrt(discriminant),q=-b-std::copysign(sd,b);
+ // On the surface, the polynomial factors as t*(a*t+2*b). Squaring
+ // the tiny inward projection can underflow even when both roots fit.
+ const double sd=c==0.0?std::abs(b):std::sqrt(discriminant);
+ const double q=-b-std::copysign(sd,b);
  // When the roots are close, direct subtraction is well conditioned; c/q
  // would reintroduce the rounded coefficient that lost the sphere radius.
  double t0,t1;

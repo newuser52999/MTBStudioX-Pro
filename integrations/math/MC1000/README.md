@@ -87,3 +87,32 @@ required to build the application.
   1 indicates a test failure and 2 indicates incomplete device support.
   With no argument the CI test allows fallback. The test-only --software
   flag explicitly selects a CPU OpenCL device for kernel validation.
+
+## HM and HM AML
+
+The frame loop keeps the allocation-free floating-point core. The CPU and
+OpenCL projection paths use compensated products and sums. The CPU path
+reference also preserves small positive exit distances for surface rays.
+Floating-point overflow and underflow remain possible.
+
+For offline calculations, build the separate MathChecks target
+`mtb_hm_math`. The C++17 header `hm_decimal.hpp` implements exact signed
+finite decimals using dynamically allocated digits. Time and addressable
+memory limit input and result sizes. Multiplication can take quadratic
+time. Use plain decimals without exponents. Division is outside this API.
+
+Enter one operation per line, or run `mtb_hm_math --batch < input.txt`
+to avoid shell argument limits. Batch mode stops on the first invalid line
+and returns a nonzero exit code.
+
+- `add 0.1 0.2` returns 0.3
+- `sub 1 .001` returns 0.999
+- `mul -2 3.25` returns -6.5
+- `sum 10000000000000000 1 -10000000000000000` returns 1
+- `dot 2 3 4 5` returns 26. Adjacent numbers form each product.
+
+CMake probes for a post-C++23 dialect when it advertises cxx_std_26.
+The native Windows engine, calculator and compute check use that mode
+when available. MathChecks also runs its five baseline checks under C++26
+in addition to C++17 and C++20. This can include preview compilers.
+Configure with `-DMTB_ENABLE_CXX26=OFF` to keep the original standards.

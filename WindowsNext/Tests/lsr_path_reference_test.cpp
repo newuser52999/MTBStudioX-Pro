@@ -162,5 +162,17 @@ int main(){
    if(!intersect({edge.center,{-sign,0,0}},edge,0,maximum,h)||h.t!=radius||h.point.x!=sign*(maximum-radius)||h.normal.x!=-sign)return 60;
   }
  }
+ // Start on a sphere. The inward component is smaller than one ULP
+ // of either opposing product. The positive exit is still representable.
+ const Sphere grazing{{0,0,0},13,{}};
+ for(int e=55;e<=1000;++e){
+  const double inward=std::ldexp(1.0,-e);
+  const double exit_t=(8.0*inward)/17.0;
+  if(!intersect({{3,4,12},{4,-inward,-1}},grazing,exit_t/2,2*exit_t,h)
+      ||std::abs(h.t-exit_t)>exit_t*1e-14)return 61;
+  if(intersect({{3,4,12},{4,inward,-1}},grazing,exit_t/2,2*exit_t,h))return 62;
+ }
+ const double shift=std::ldexp(1.0,-27);
+ if(cross({1+shift,1,0},{1,1-shift,0}).z!=-shift*shift)return 63;
  return 0;
 }

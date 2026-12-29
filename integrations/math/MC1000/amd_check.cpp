@@ -125,6 +125,16 @@ static bool vectors(mc::Compute& engine,bool software) {
     input.back()={1e290,-1e290,1e290};
     const auto expected=engine.vectors_ready() ?
         (software ? mc::Route::SoftwareTest : mc::Route::Amd) : mc::Route::Cpu;
+    // Exercise both sides of the device threshold and the batch boundary.
+    const double large=std::ldexp(1.0,60);
+    for (std::size_t count : {4095u,4096u,65537u}) {
+        const std::vector<mc::Vec3> diagonal_input(count,mc::Vec3{1,1,1});
+        const auto route=engine.project(diagonal_input,{large,1,-large},results);
+        if (route!=(count<4096 ? mc::Route::Cpu : expected) || results.size()!=count) return false;
+        for (const auto& result:results) {
+            if (!(result.status==0 && std::abs(result.value-1/std::sqrt(3.0))<=1e-12)) return false;
+        }
+    }
     auto start=Clock::now();
     if (engine.project(input,axis,results)!=expected || results.size()!=input.size()) return false;
     const double elapsed=ms(start);

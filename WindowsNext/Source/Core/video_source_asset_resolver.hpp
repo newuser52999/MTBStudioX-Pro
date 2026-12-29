@@ -39,7 +39,7 @@ class VideoSourceAssetResolver final {
             return false;
         }
         try {
-            const auto supplied = std::filesystem::u8path(relative);
+            const auto supplied = mtb::utf8_path(relative);
             if (supplied.is_absolute() || supplied.has_root_name() ||
                 supplied.has_root_directory()) {
                 result.status = VideoSourceStatus::InvalidPath;

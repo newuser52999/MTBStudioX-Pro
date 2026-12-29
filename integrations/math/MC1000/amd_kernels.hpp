@@ -24,6 +24,27 @@ __kernel void resize_rgba(__global const uchar4 *src, __global uchar4 *dst,
 inline constexpr char vector_source[] = R"CLC(
 #pragma OPENCL EXTENSION cl_khr_fp64 : enable
 #pragma OPENCL FP_CONTRACT OFF
+// Match the MC1000 hm_aml::dot3 operation order.
+inline double hm_sum_error(double x,double y,double sum) {
+    return fabs(x)>=fabs(y) ? (x-sum)+y : (y-sum)+x;
+}
+inline double hm_dot3(double3 a,double3 b) {
+    double3 p=a*b;
+    if (!all(isfinite(p))) return fma(a.x,b.x,fma(a.y,b.y,p.z));
+    double second=p.y, last=p.z, pair=p.x+second;
+    if (!isfinite(pair)) {
+        second=p.z;
+        last=p.y;
+        pair=p.x+second;
+        if (!isfinite(pair)) return pair;
+    }
+    double total=pair+last;
+    if (!isfinite(total)) return total;
+    double3 err=fma(a,b,-p);
+    double products=(err.x+err.y)+err.z;
+    double additions=hm_sum_error(p.x,second,pair)+hm_sum_error(pair,last,total);
+    return total+(products+additions);
+}
 __kernel void project_normals(__global const double *src, __global double *dst,
                               double ax, double ay, double az) {
     size_t i = get_global_id(0);
@@ -42,7 +63,7 @@ __kernel void project_normals(__global const double *src, __global double *dst,
         else {
             n = v / len;
             if (isfinite(ax) && isfinite(ay) && isfinite(az)) {
-                value = fma(n.x,ax,fma(n.y,ay,n.z*az));
+                value = hm_dot3(n,(double3)(ax,ay,az));
                 status = isfinite(value) ? 0. : 3.;
                 if (status != 0.) value = 0.;
             }
