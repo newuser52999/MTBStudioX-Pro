@@ -1,5 +1,6 @@
 #include "../Source/Core/hybrid_project_session.hpp"
 #include "../Source/Core/stage_generation_session.hpp"
+#include "../Source/AppShell/stage_object_editor.hpp"
 int main(){
  using namespace mtb::sim_make;
  HybridProjectSession session;
@@ -52,16 +53,30 @@ int main(){
  mtb::stage::StageGenerationRequest request;request.segments=8;
  if(mtb::stage::generate_project_stage(closed,request))return 21;
  if(!mtb::stage::generate_project_stage(reused,request)||reused.stage_objects().size()!=8)return 22;
+ mtb::stage::CheckpointState spawn;
+ if(!reused.stage_checkpoints().active(spawn)||spawn.id!=1||spawn.x!=4||spawn.y!=352||
+    !mtb::app::stage_edit::check_stage(reused.stage_objects(),reused.stage_checkpoints()).playable())return 70;
  if(!reused.stage_checkpoints().add(9,32,64))return 23;
  request.segments=4;
- if(mtb::stage::generate_project_stage(reused,request)||reused.stage_objects().size()!=8||reused.stage_checkpoints().size()!=1)return 24;
+ if(mtb::stage::generate_project_stage(reused,request)||reused.stage_objects().size()!=8||reused.stage_checkpoints().size()!=2)return 24;
  request.segments=0;
- if(mtb::stage::generate_project_stage(reused,request,true)||reused.stage_objects().size()!=8||reused.stage_checkpoints().size()!=1)return 25;
+ if(mtb::stage::generate_project_stage(reused,request,true)||reused.stage_objects().size()!=8||reused.stage_checkpoints().size()!=2)return 25;
  request.segments=4;
- if(!mtb::stage::generate_project_stage(reused,request,true)||reused.stage_objects().size()!=4||reused.stage_checkpoints().size()!=0)return 26;
+ if(!mtb::stage::generate_project_stage(reused,request,true)||reused.stage_objects().size()!=4||reused.stage_checkpoints().size()!=1||reused.stage_checkpoints().active_id()!=1)return 26;
  mtb::stage::StagePlay play;
  if(mtb::stage::load_project_stage_play(closed,play))return 27;
- if(!mtb::stage::load_project_stage_play(reused,play)||play.stage().size()!=4)return 28;
+ if(!mtb::stage::load_project_stage_play(reused,play)||play.stage().size()!=4||play.checkpoint()!=1||play.player().x!=4)return 28;
  if(!play.update(1.0/60.0,mtb::stage::PlayInput{})||!play.restart()||play.stage().size()!=4)return 29;
+ // At a narrow rising segment, the player spans two tiles. Start above both.
+ request.segment_width=16;request.segments=2;request.seed=2;request.preset=mtb::stage::GenerationPreset::Hills;
+ if(!mtb::stage::generate_project_stage(reused,request,true)||
+    !reused.stage_checkpoints().active(spawn)||spawn.x!=0||spawn.y!=344||
+    !mtb::app::stage_edit::check_stage(reused.stage_objects(),reused.stage_checkpoints()).playable()||
+    !mtb::stage::load_project_stage_play(reused,play))return 71;
+ for(int i=0;i<240;++i)if(!play.update(1.0/120.0,{}))return 72;
+ if(!play.player().grounded||play.deaths()!=0||!play.restart()||play.checkpoint()!=1)return 73;
+ request.segment_width=16.1;request.segments=24;
+ if(!mtb::stage::generate_project_stage(reused,request,true)||
+    !mtb::app::stage_edit::check_stage(reused.stage_objects(),reused.stage_checkpoints()).playable())return 74;
  return 0;
 }

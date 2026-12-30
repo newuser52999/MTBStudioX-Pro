@@ -20,4 +20,11 @@ int main(){
  request.segments=513;assert(!generate_stage(request,a));assert(a.size()==32);
  request.segments=1;request.ground_y=std::numeric_limits<double>::infinity();
  assert(!generate_stage(request,a));assert(a.size()==32);
+ // Fractional tile widths must still share exactly the same boundary.
+ request.ground_y=400;request.segments=512;request.segment_width=16.1;
+ assert(generate_stage(request,a));
+ for(unsigned i=1;i<request.segments;++i){
+  const auto& left=a.find(i)->visual.bounds;const auto& right=a.find(i+1)->visual.bounds;
+  assert(left.x+left.width==right.x&&!left.intersects(right));
+ }
 }
