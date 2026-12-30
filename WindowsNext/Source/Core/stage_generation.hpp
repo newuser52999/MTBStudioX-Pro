@@ -27,7 +27,11 @@ inline bool generate_stage(const StageGenerationRequest& request, InteractiveSta
   }
   InteractiveObject ground;
   ground.visual.id=std::uint64_t(i)+1;
-  ground.visual.bounds={i*request.segment_width,request.ground_y+offset,request.segment_width,128-offset};
+  // Derive both ends from the same grid so fractional widths cannot create
+  // tiny overlaps or gaps between adjacent solid objects.
+  const double left=double(i)*request.segment_width;
+  const double right=double(i+1)*request.segment_width;
+  ground.visual.bounds={left,request.ground_y+offset,right-left,128-offset};
   ground.kind=ObjectKind::Static;
   if(!next.add(ground))return false;
  }
