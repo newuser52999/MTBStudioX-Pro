@@ -13,6 +13,7 @@
 #include "rig.hpp"
 #include "clone_scene_model.hpp"
 #include "../AppShell/stage_object_editor.hpp"
+#include "../Core/stage_generation_session.hpp"
 #include <QTreeWidget>
 #include <QDate>
 #include <QProgressBar>
@@ -25,6 +26,8 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -50,6 +53,7 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTableWidget>
+#include <QTemporaryDir>
 #include <QThread>
 #include <QThreadPool>
 #include <QTimer>
@@ -724,8 +728,11 @@ public:
  }
  bool finish(bool ok,const stage::InteractiveStage& next){
   generate_->setEnabled(true);
-  if(!ok){Q_EMIT doc_->message(tr("Stage generation rejected these settings."));return false;}
-  return doc_->apply(tr("Generate stage"),[&]{return doc_->session().restore_stage_state(next,stage::StageCheckpointSystem{});});
+  stage::StageCheckpointSystem points;
+  if(!ok||!stage::generated_stage_checkpoints(next,points)){
+   Q_EMIT doc_->message(tr("Stage generation rejected these settings."));return false;
+  }
+  return doc_->apply(tr("Generate stage"),[&]{return doc_->session().restore_stage_state(next,points);});
  }
  bool generate(bool async,const stage::StageGenerationRequest* given=nullptr){
   const auto r=given?*given:request();
@@ -840,6 +847,8 @@ public:
   return generate(false,&plan.stage)?plan.summary:QString();
  }
  bool self_test(QString& log)override{
+  const bool round_trip=generated_stage_self_test();
+  log+=QStringLiteral("Stage: async generate, undo/redo, play, save, reopen and play %1\n").arg(round_trip?"ok":"FAILED");
   preset_->setCurrentIndex(1);seed_->setValue(42);segments_->setValue(32);
   const bool generated=generate(false);
   const auto count=doc_->session().stage_objects().size();
@@ -890,7 +899,49 @@ public:
   log+=QStringLiteral("Stage: play test (MTBX bridge) %1 - %2\n").arg(played?"ok":"FAILED",play_log);
   const bool starts=start_points_self_test(log);
   const bool placing=objects_self_test(log);
-  return generated&&count==32&&added&&drawn&&played&&starts&&placing&&views_->currentWidget()==view_;
+  return round_trip&&generated&&count==32&&added&&drawn&&played&&starts&&placing&&views_->currentWidget()==view_;
+ }
+ // Exercise the actual Generate button on a blank project without disturbing
+ // the main self-test's project, assets or undo history.
+ static bool generated_stage_self_test(){
+  QTemporaryDir folder;
+  if(!folder.isValid())return false;
+  EditorDocument project;
+  NewProjectSpec spec;
+  spec.name=QStringLiteral("Stage round trip");spec.parent_folder=folder.path();
+  if(!project.create(spec))return false;
+  StageWorkspace workspace(&project,nullptr);
+  workspace.preset_->setCurrentIndex(1);workspace.seed_->setValue(2);
+  workspace.segments_->setValue(24);workspace.width_->setValue(16.1);
+  workspace.generate_->click();
+  QElapsedTimer wait;wait.start();
+  while(!workspace.generate_->isEnabled()&&wait.elapsed()<10000)
+   QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents,10);
+  if(!workspace.generate_->isEnabled()||project.undo_stack()->index()!=1)return false;
+  const auto& session=project.session();
+  auto play_from_start=[&]{
+   stage::CheckpointState start;
+   // The rising second tile supports the player's right foot. A fallback
+   // chosen only at play time must not pass this persistence check.
+   if(session.stage_objects().size()!=24||session.stage_checkpoints().size()!=1||
+      !session.stage_checkpoints().active(start)||start.id!=1||start.x!=0||start.y!=344||
+      !workspace.set_playing(true))return false;
+   workspace.play_->stop();
+   const auto& game=workspace.play_->game();
+   bool ok=game.checkpoint()==start.id&&game.player().x==start.x&&game.player().y==start.y;
+   for(int i=0;ok&&i<240;++i)ok=workspace.play_->advance(1.0/120.0,{});
+   ok=ok&&game.player().grounded&&game.deaths()==0&&workspace.play_->restart()&&game.checkpoint()==start.id;
+   workspace.set_playing(false);
+   return ok;
+  };
+  const auto generated=project.project_text();
+  project.undo_stack()->undo();
+  if(session.stage_objects().size()||session.stage_checkpoints().size())return false;
+  project.undo_stack()->redo();
+  if(project.project_text()!=generated||!play_from_start()||!project.save())return false;
+  const auto path=project.path();
+  project.close();
+  return project.open(path,false)&&project.project_text()==generated&&play_from_start();
  }
  // Adds ground, a door and a breakable, then drags and resizes the ground with
  // real mouse events, has a drop into other ground refused, and undoes it all.
@@ -1002,7 +1053,12 @@ public:
   };
   const auto objects=doc_->session().stage_objects().size();
   const int undo=doc_->undo_stack()->index();
-  const bool first=add_start_point()&&points().size()==1&&points()[0].active&&selected_point()==1;
+  // Remove the generated start so the original manual first-add path is tested too.
+  stage::CheckpointState original;
+  if(points().size()!=1||!doc_->session().stage_checkpoints().active(original)||original.id!=1)return false;
+  select_point(original.id);
+  const bool cleared=selected_point()==original.id&&remove_selected()&&points().empty();
+  const bool first=cleared&&add_start_point()&&points().size()==1&&points()[0].active&&selected_point()==1;
   const bool second=first&&add_start_point()&&points().size()==2&&points()[0].active&&selected_point()==2;
   bool moved=false,kept=false,begins=false,undone=false,removed=false;
   if(second){
@@ -1027,7 +1083,10 @@ public:
    undone=points().size()==2&&points()[1].active&&points()[1].x==held.x;
   }
   doc_->undo_stack()->setIndex(undo);
-  const bool clean=points().empty()&&doc_->session().stage_objects().size()==objects;
+  stage::CheckpointState restored;
+  const bool clean=points().size()==1&&doc_->session().stage_checkpoints().active(restored)&&
+                   restored.id==original.id&&restored.x==original.x&&restored.y==original.y&&
+                   doc_->session().stage_objects().size()==objects;
   log+=QStringLiteral("Stage: start points add %1, drag %2, off stage refused %3, begin here %4, remove %5, undo %6\n")
    .arg(second?"ok":"FAILED",moved?"ok":"FAILED",kept?"ok":"FAILED",begins?"ok":"FAILED",removed?"ok":"FAILED",undone&&clean?"ok":"FAILED");
   return second&&moved&&kept&&begins&&removed&&undone&&clean;

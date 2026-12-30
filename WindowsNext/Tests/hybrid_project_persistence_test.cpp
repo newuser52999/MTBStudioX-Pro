@@ -169,7 +169,11 @@ int main(){
  if(!mtb::stage::generate_project_stage(original,generated,true))return 51;
  std::stringstream terrain_file;
  HybridProjectSession terrain_loaded;
- if(!save_project(terrain_file,original)||!load_project(terrain_file,terrain_loaded)||terrain_loaded.stage_objects().size()!=24||terrain_loaded.stage_checkpoints().size()!=0)return 52;
+ if(!save_project(terrain_file,original)||!load_project(terrain_file,terrain_loaded)||terrain_loaded.stage_objects().size()!=24||terrain_loaded.stage_checkpoints().size()!=1)return 52;
+ mtb::stage::CheckpointState generated_spawn;
+ if(!terrain_loaded.stage_checkpoints().active(generated_spawn)||generated_spawn.id!=1||generated_spawn.x!=4||generated_spawn.y!=352)return 70;
+ mtb::stage::StagePlay generated_play;
+ if(!mtb::stage::load_project_stage_play(terrain_loaded,generated_play)||generated_play.checkpoint()!=1)return 71;
  for(unsigned i=1;i<=24;++i){
   const auto* a=original.stage_objects().find(i);const auto* b=terrain_loaded.stage_objects().find(i);
   if(!a||!b||a->visual.bounds.x!=b->visual.bounds.x||a->visual.bounds.y!=b->visual.bounds.y||a->visual.bounds.width!=b->visual.bounds.width||a->visual.bounds.height!=b->visual.bounds.height||a->kind!=b->kind)return 53;
