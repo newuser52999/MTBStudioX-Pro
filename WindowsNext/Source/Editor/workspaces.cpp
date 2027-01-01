@@ -561,6 +561,7 @@ class StageWorkspace final : public Workspace {
  NativeViewport* native_;QStackedWidget* views_;QCheckBox* dx12_;
  PlayTestView* play_;QPushButton* play_button_;
  QComboBox* player_;QPushButton* refresh_player_;
+ bool playing_=false; // play view shown (the timer may be paused by the self-test)
 public:
  StageWorkspace(EditorDocument* doc,QWidget* parent):Workspace(doc,Studio::Stage,parent){
   auto* layout=new QHBoxLayout(this);
@@ -636,6 +637,7 @@ public:
   auto* playerLabel=new QLabel(tr("Player"));
   side->addWidget(playerLabel);side->addLayout(playerRow);
   connect(player_,&QComboBox::activated,this,[this](int index){
+   if(playing_)return;
    const bool character=player_->itemData(index).toString()=="character";
    // Re-picking an up-to-date character keeps the stored sheet (review F4).
    QString note;bool stale=false;
@@ -645,6 +647,7 @@ public:
    sync_player();
   });
   connect(refresh_player_,&QPushButton::clicked,this,[this]{
+   if(playing_)return;
    const auto error=player::select_character(*doc_);
    Q_EMIT doc_->message(error.isEmpty()?tr("Player sprite rebuilt from Character Studio."):error);
    sync_player();
@@ -686,13 +689,14 @@ public:
   player_->setItemText(1,tr("Character Studio: %1").arg(name.isEmpty()?tr("(unnamed)"):name));
   const auto s=player::selection(*doc_);
   player_->setCurrentIndex(s.character?1:0);
-  refresh_player_->setEnabled(s.character);
+  player_->setEnabled(!playing_);
+  refresh_player_->setEnabled(s.character&&!playing_); // never bake during play (B2 re-review)
  }
  bool set_playing(bool on){
   if(!on){
    play_->stop();views_->setCurrentWidget(dx12_->isChecked()?static_cast<QWidget*>(native_):view_);
    play_button_->setText(tr("▶ Play test"));dx12_->setEnabled(true);
-   player_->setEnabled(true);refresh_player_->setEnabled(player::selection(*doc_).character);
+   playing_=false;sync_player();
    return true;
   }
   if(dx12_->isChecked()){const QSignalBlocker b(dx12_);dx12_->setChecked(false);set_native(false);}
@@ -705,7 +709,7 @@ public:
   }
   views_->setCurrentWidget(play_);play_->setFocus();
   play_button_->setText(tr("■ Stop play test"));dx12_->setEnabled(false);
-  player_->setEnabled(false);refresh_player_->setEnabled(false); // no bake while playing
+  playing_=true;sync_player(); // no bake while playing
   return true;
  }
  void hideEvent(QHideEvent* e)override{if(play_->running())set_playing(false);if(dx12_->isChecked()){const QSignalBlocker b(dx12_);dx12_->setChecked(false);set_native(false);}Workspace::hideEvent(e);}
@@ -1098,6 +1102,15 @@ public:
    }
    QFile::remove(QDir(doc_->folder()).absoluteFilePath("Assets/Player/link.png"));
    doc_->state()["stagePlayer"]=keep;
+  }
+  // F4 (re-review): a save during play must not re-enable Refresh.
+  {
+   if(!set_playing(true))return fail("play for F4 check");
+   play_->stop();
+   doc_->save();
+   const bool locked=!refresh_player_->isEnabled()&&!player_->isEnabled();
+   set_playing(false);
+   if(!locked)return fail("Refresh or selector enabled during play after save");
   }
   // F3: a plain-outfit colour change is stale too.
   {
