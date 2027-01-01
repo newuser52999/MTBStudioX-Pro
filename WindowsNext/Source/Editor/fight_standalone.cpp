@@ -19,6 +19,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QKeyEvent>
+#include <QPainter>
 #include <QTextStream>
 #include <QTimer>
 #include <memory>
@@ -192,5 +193,36 @@ int fight_movie_check(const QString& project,const QString& folder){
  check(takes>=1,QStringLiteral("Movie Studio takes after reopen: %1").arg(takes));
  log<<(failures?"FIGHT MOVIE CHECK FAILED ":"FIGHT MOVIE CHECK PASSED ")<<failures<<Qt::endl;
  return failures?5:0;
+}
+
+// --fight-bench <project> <folder> [WxH]: paint cost of a bout at a target
+// resolution (default 3840x2160) against the 120 Hz budget (8.33 ms).
+int fight_bench(const QString& project,const QString& folder,const QString& size){
+ QDir out(folder);if(folder.isEmpty()||!out.mkpath("."))return 1;
+ QFile reportFile(out.absoluteFilePath("fight-bench.txt"));
+ if(!reportFile.open(QIODevice::WriteOnly|QIODevice::Truncate))return 1;
+ QTextStream log(&reportFile);
+ EditorDocument doc;FightView view;QString why;
+ const bool opened=load(doc,view,project,why);
+ if(!opened){log<<"FAIL open "<<why<<Qt::endl;return 2;}
+ const auto parts=size.split('x');
+ const QSize target(parts.value(0).toInt()>0?parts.value(0).toInt():3840,parts.value(1).toInt()>0?parts.value(1).toInt():2160);
+ view.resize(target);view.open();view.stop();
+ auto key=[&](int k){for(bool d:{true,false}){QKeyEvent e(d?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(&view,&e);}};
+ key(Qt::Key_Return);key(Qt::Key_Return);key(Qt::Key_Return);
+ QImage frame(target,QImage::Format_ARGB32_Premultiplied);
+ std::vector<double> paint;
+ for(int i=0;i<1200&&!view.finished();++i){
+  view.advance();
+  if(i%4==0){QElapsedTimer t;t.start();{QPainter p(&frame);view.render(&p);}paint.push_back(t.nsecsElapsed()/1e6);}
+  if(i==600)frame.save(out.absoluteFilePath("fight-bench.png"));
+ }
+ std::sort(paint.begin(),paint.end());
+ const double budget=1000.0/120;
+ unsigned over=0;for(double v:paint)over+=v>budget;
+ log<<QStringLiteral("%1x%2 software QPainter: paint median %3 ms, p95 %4 ms, p99 %5 ms, worst %6 ms; %7 of %8 frames over the 120 Hz budget (%9 ms)")
+  .arg(target.width()).arg(target.height()).arg(paint[paint.size()/2],0,'f',2).arg(paint[paint.size()*95/100],0,'f',2).arg(paint[paint.size()*99/100],0,'f',2)
+  .arg(paint.back(),0,'f',2).arg(over).arg(paint.size()).arg(budget,0,'f',2)<<Qt::endl;
+ return 0;
 }
 }

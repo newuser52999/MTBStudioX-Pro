@@ -100,4 +100,5 @@ private:
 int play_fight(const QString& project);
 int play_fight_check(const QString& project,const QString& folder);
 int fight_movie_check(const QString& project,const QString& folder); // works on the project in place: pass a copy
+int fight_bench(const QString& project,const QString& folder,const QString& size);
 }
