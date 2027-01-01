@@ -60,6 +60,13 @@ void PlayTestView::tick(){
  update();
 }
 
+void PlayTestView::set_player(const QImage& sheet){
+ custom_=!sheet.isNull();
+ showFace_=false;
+ ember_=custom_?sheet:QImage(":/editor/ember.png");
+ update();
+}
+
 void PlayTestView::key(int code,bool down){
  switch(code){
   case Qt::Key_Left:case Qt::Key_A:left_=down;break;
@@ -69,7 +76,7 @@ void PlayTestView::key(int code,bool down){
   case Qt::Key_K:if(down)input_.shield=true;break;
   case Qt::Key_L:if(down)input_.heal=true;break;
   case Qt::Key_H:
-   if(down){
+   if(down&&!custom_){ // open face exists for the built-in Explorer only
     const QImage next(showFace_?":/editor/ember.png":":/editor/ember-face.png");
     if(!next.isNull()){
      showFace_=!showFace_;ember_=next;update();

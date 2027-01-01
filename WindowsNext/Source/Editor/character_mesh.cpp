@@ -695,6 +695,13 @@ void fit_character(Scene& scene){
   if(v.blend==0)v.secondary=0;
   if(v.blend==1){v.joint=v.secondary;v.secondary=v.blend=0;}
  }
+ // Per-vertex copy of the export mapping for the renderer (the GLB welds
+ // per triangle instead, so seams there are exact).
+ for(std::size_t i=0;i<scene.outfit.size();++i)if(scene.outfit[i]){
+  auto& v=scene.vertices[i];
+  const auto uv=outfit_uv(scene,quint32(i),int(v.joint));
+  v.cloth={2*uv.x(),uv.y(),float(scene.outfit[i])};
+ }
  if(scene.recipe.appearance.value("human").toBool(true))design.human_portrait();
  else design.portrait();
  if(!scene.outfit.empty())scene.outfit.resize(scene.vertices.size(),0);

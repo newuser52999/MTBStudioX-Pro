@@ -19,6 +19,13 @@ public:
  QString init(QOffscreenSurface& surface,const Scene& scene,QSize size);
  QString driver()const;
  QImage frame(const Scene& scene,int index);
+ // Transparent side view for a 2D player sprite: orthographic, no ground or
+ // sky, character feet at `feet` (fraction of height from the top) and its
+ // height filling `fill` of the image. Faces screen-right. Needs init() with
+ // the sprite size. Format_ARGB32_Premultiplied.
+ QImage sprite(const Scene& scene,int index,float fill=.94f,float feet=.98f);
+private:
+ QImage render(const Scene& scene,int index,const QMatrix4x4* camera,const QVector3D* eye);
 };
 struct RenderInfo {
  QString driver,codec,fallback;

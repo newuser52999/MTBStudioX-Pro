@@ -2,6 +2,7 @@
 #include "../Core/character_model.hpp"
 #include <QJsonObject>
 #include <QMatrix4x4>
+#include <QVector2D>
 #include <QSize>
 #include <QStringList>
 #include <array>
@@ -35,6 +36,8 @@ struct Vertex {
  QVector3D position,normal,color;
  float joint,material,roughness;
  float secondary=0,blend=0;
+ // Studio outfit texture coordinates and garment (0 none, 1 top, 2 bottoms).
+ QVector3D cloth{};
 };
 struct Joint {
  QString name;
@@ -48,6 +51,9 @@ struct Transform {
 using Pose=std::array<Transform,52>;
 struct Scene;
 void fit_character(Scene& scene);
+// Cylindrical outfit mapping around `bone`: x = turn fraction in [0,1),
+// y = -4 * height in metres. Shared by the GLB exporter and the renderer.
+QVector2D outfit_uv(const Scene& scene,quint32 vertex,int bone);
 struct Scene {
  Recipe recipe;
  std::vector<Vertex> vertices;

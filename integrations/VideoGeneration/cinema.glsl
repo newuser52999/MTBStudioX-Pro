@@ -42,7 +42,8 @@ void main() {
 uniform mat4 vp;
 in vec3 normal, color;
 in vec2 surface;
-out vec3 world, n, albedo, rest;
+in vec3 cloth; // Studio outfit: u, v, garment (0 none, 1 top, 2 bottoms)
+out vec3 world, n, albedo, rest, clothing;
 out vec2 finish;
 void main() {
     mat4 skin=skinMatrix();
@@ -51,6 +52,7 @@ void main() {
     rest=point;
     albedo=color;
     finish=surface;
+    clothing=cloth;
     gl_Position=vp*vec4(world,1.);
 }
 #endif
@@ -158,8 +160,9 @@ void main() {
 }
 #endif
 #ifdef ACTOR
-uniform sampler2D field, shade, skinMap, skinNormal;
-in vec3 world, n, albedo, rest;
+uniform sampler2D field, shade, skinMap, skinNormal, outfitTop, outfitBottoms;
+uniform bool outfitOn;
+in vec3 world, n, albedo, rest, clothing;
 in vec2 finish;
 const float pi=3.14159265;
 
@@ -225,6 +228,11 @@ void main() {
     float dirt=texture(field,uv*.045+vec2(.31,.66)).r;
     float dust=smoothstep(.54,.95,dirt+.21*grain)*(1.-smoothstep(.06,.95,rest.y/scale));
     vec3 base=albedo*(1.+grain*.22+mottle*.18+(cloth?.37*weave:0.));
+    // Same procedural image and UVs as the exported GLB's outfit primitives.
+    if(outfitOn&&clothing.z>.5){
+        vec3 t=clothing.z>1.5?texture(outfitBottoms,clothing.xy).rgb:texture(outfitTop,clothing.xy).rgb;
+        base=pow(t,vec3(2.2))*(1.+grain*.22+mottle*.18);
+    }
     if(!visor)base=mix(base,vec3(.32,.12,.048),dust*.43);
     rough=clamp(rough+.123*grain+.086*mottle+.2*dust,.09,.94);
     bool skin=surfaceID==7, eyeSurface=surfaceID==8, hair=surfaceID==9;

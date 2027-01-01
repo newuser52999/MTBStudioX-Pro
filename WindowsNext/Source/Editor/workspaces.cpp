@@ -5,6 +5,14 @@
 #include "cinema_project.hpp"
 #include "editor_views.hpp"
 #include "play_test.hpp"
+#include "player_sprite.hpp"
+#include <functional>
+#include "cinema_renderer.hpp"
+#include "cinema_outfit.hpp"
+#include <QGuiApplication>
+#include <QOpenGLContext>
+#include <QOffscreenSurface>
+#include <QElapsedTimer>
 #include "blueprint_studio.hpp"
 #include "prompt_interpreter.hpp"
 #include "glb_mesh.hpp"
@@ -552,6 +560,7 @@ class StageWorkspace final : public Workspace {
  StageView* view_;QTableWidget* table_;QPushButton* generate_;
  NativeViewport* native_;QStackedWidget* views_;QCheckBox* dx12_;
  PlayTestView* play_;QPushButton* play_button_;
+ QComboBox* player_;QPushButton* refresh_player_;
 public:
  StageWorkspace(EditorDocument* doc,QWidget* parent):Workspace(doc,Studio::Stage,parent){
   auto* layout=new QHBoxLayout(this);
@@ -616,6 +625,26 @@ public:
   play_button_=button(tr("▶ Play test"),this,[this]{set_playing(!play_->running());});
   play_button_->setObjectName("BuildButton");
   play_button_->setToolTip(tr("Play this stage with the MTBX physics bridge (Esc stops)"));
+  // Player: the built-in Explorer or the Character Studio character.
+  player_=new QComboBox;player_->setObjectName("StagePlayer");
+  player_->setAccessibleName(tr("Player character"));
+  player_->addItem(tr("Explorer (built-in)"),"explorer");
+  player_->addItem(QString(),"character");
+  refresh_player_=new QPushButton(tr("Refresh"));refresh_player_->setObjectName("RefreshPlayer");
+  refresh_player_->setToolTip(tr("Rebuild the player sprite from Character Studio"));
+  auto* playerRow=new QHBoxLayout;playerRow->addWidget(player_,1);playerRow->addWidget(refresh_player_);
+  auto* playerLabel=new QLabel(tr("Player"));
+  side->addWidget(playerLabel);side->addLayout(playerRow);
+  connect(player_,&QComboBox::activated,this,[this](int index){
+   const auto error=player_->itemData(index).toString()=="character"?player::select_character(*doc_):player::select_explorer(*doc_);
+   if(!error.isEmpty())Q_EMIT doc_->message(error);
+   sync_player();
+  });
+  connect(refresh_player_,&QPushButton::clicked,this,[this]{
+   const auto error=player::select_character(*doc_);
+   Q_EMIT doc_->message(error.isEmpty()?tr("Player sprite rebuilt from Character Studio."):error);
+   sync_player();
+  });
   side->addWidget(play_button_);
   auto* panel=new QWidget;panel->setLayout(side);panel->setFixedWidth(340);
   layout->addWidget(panel);layout->addWidget(views_,1);
@@ -647,6 +676,14 @@ public:
   native_->stop_native();views_->setCurrentWidget(view_);
   return true;
  }
+ void sync_player(){
+  const QSignalBlocker block(player_);
+  const auto name=QString::fromStdWString(doc_->character().name());
+  player_->setItemText(1,tr("Character Studio: %1").arg(name.isEmpty()?tr("(unnamed)"):name));
+  const auto s=player::selection(*doc_);
+  player_->setCurrentIndex(s.character?1:0);
+  refresh_player_->setEnabled(s.character);
+ }
  bool set_playing(bool on){
   if(!on){
    play_->stop();views_->setCurrentWidget(dx12_->isChecked()?static_cast<QWidget*>(native_):view_);
@@ -654,7 +691,9 @@ public:
    return true;
   }
   if(dx12_->isChecked()){const QSignalBlocker b(dx12_);dx12_->setChecked(false);set_native(false);}
-  QString why;
+  QString why,note;
+  play_->set_player(player::load_sheet(*doc_,note));  // loads a stored file only; never bakes
+  if(!note.isEmpty())Q_EMIT doc_->message(note);
   if(!play_->start(doc_->session().stage_objects(),doc_->session().stage_checkpoints(),why)){
    Q_EMIT doc_->message(why);
    return false;
@@ -819,6 +858,7 @@ public:
   });
  }
  void refresh()override{
+  sync_player();
   const auto& s=doc_->session();
   view_->set_stage(s.stage_objects(),s.stage_checkpoints(),s.stage_config());
   native_->set_stage(s.stage_objects(),s.stage_config());
@@ -900,7 +940,155 @@ public:
   log+=QStringLiteral("Stage: play test (MTBX bridge) %1 - %2\n").arg(played?"ok":"FAILED",play_log);
   const bool starts=start_points_self_test(log);
   const bool placing=objects_self_test(log);
-  return generated&&count==32&&added&&drawn&&played&&persisted&&starts&&placing&&views_->currentWidget()==view_;
+  const bool fighter=player_self_test(log);
+  return generated&&count==32&&added&&drawn&&played&&persisted&&starts&&placing&&fighter&&views_->currentWidget()==view_;
+ }
+ // B2: the Character Studio character as the Stage player. Without desktop
+ // OpenGL (e.g. the offscreen platform) baking is reported as skipped.
+ bool player_self_test(QString& log){
+  // This check saves the project; afterwards the file on disk and the open
+  // document go back to how the later workspace checks expect them.
+  const QString projectFile=doc_->path();
+  auto read=[](const QString& f){QFile x(f);return x.open(QIODevice::ReadOnly)?x.readAll():QByteArray();};
+  const QByteArray savedProject=read(projectFile),savedState=read(projectFile+".editor.json"),memory=doc_->snapshot();
+  struct Restore {
+   std::function<void()> run;~Restore(){run();}
+  } restore{[&]{
+   set_playing(false);
+   auto write=[](const QString& f,const QByteArray& b){QFile x(f);if(x.open(QIODevice::WriteOnly|QIODevice::Truncate))x.write(b);};
+   write(projectFile,savedProject);
+   if(!savedState.isEmpty())write(projectFile+".editor.json",savedState);
+   doc_->open(projectFile,false);
+   doc_->restore(memory); // unsaved edits from the earlier stage checks
+   refresh();
+  }};
+  auto fail=[&](const QString& why){log+=QStringLiteral("Stage: Character Studio player FAILED - %1\n").arg(why);set_playing(false);return false;};
+  doc_->apply("Fighter look",[&]{
+   doc_->character().set_name(L"Kestrel");
+   auto o=doc_->state().value("appearance").toObject();
+   o["top"]="#8E1F2B";o["trim"]="#E8C04A";o["bottom"]="#23262E";o["pattern"]="chevron";
+   o["outfitRevision"]=o.value("outfitRevision").toInt()+1;
+   doc_->state()["appearance"]=o;return true;
+  });
+  sync_player();
+  // Chosen through the real selector, as a creator would.
+  QElapsedTimer bakeClock;bakeClock.start();
+  Q_EMIT player_->activated(1);
+  const qint64 bake_ms=bakeClock.elapsed();
+  auto sel=player::selection(*doc_);
+  if(!sel.character){
+   QOffscreenSurface probe;probe.setFormat(cinema::format());probe.create();
+   QOpenGLContext gl;gl.setFormat(probe.format());
+   if(!gl.create()||!gl.makeCurrent(&probe)||gl.format().version()<qMakePair(3,3)){
+    log+=QStringLiteral("Stage: Character Studio player skipped - no desktop OpenGL 3.3 on this platform (%1)\n").arg(QGuiApplication::platformName());
+    return true;
+   }
+   return fail("selection not applied with OpenGL available");
+  }
+  const auto appearance=doc_->state().value("appearance").toObject();
+  if(sel.name!="Kestrel"||sel.signature!=cinema::outfit_signature(doc_->character(),appearance)||
+     sel.revision!=appearance.value("outfitRevision").toInt()||player_->currentIndex()!=1)
+   return fail("character ID, signature or revision not recorded");
+  QString note;
+  const auto sheet=player::load_sheet(*doc_,note);
+  if(sheet.isNull()||!note.isEmpty())return fail("stored sheet not loadable: "+note);
+  // Visible texture: yellow (trim) chevrons over the whole sheet, compared
+  // with the same fighter baked without a pattern (trim, scarf and shoe
+  // rims are yellow in both).
+  auto yellow=[](const QImage& img){
+   int n=0;
+   for(int y=0;y<img.height();++y)for(int x=0;x<img.width();++x){
+    const QColor c=img.pixelColor(x,y);
+    if(c.alpha()>200&&c.red()>150&&c.green()>110&&c.blue()<120)++n;
+   }
+   return n;
+  };
+  auto plainLook=appearance;plainLook.remove("pattern");
+  QString error;
+  const auto plain=player::bake_sheet(doc_->character(),plainLook,error);
+  const int patterned=yellow(sheet),flat=plain.isNull()?-1:yellow(plain);
+  const bool textured=flat>=0&&patterned*2>flat*3&&sheet.pixelColor(2,2).alpha()==0;
+  sheet.copy(0,0,player::cell*player::columns,player::cell).save(QDir(doc_->folder()).absoluteFilePath("player-sheet-row1.png"));
+  if(!textured)return fail(QStringLiteral("outfit texture not visible (yellow px %1 vs plain %2)").arg(patterned).arg(flat));
+  // Generate -> Play -> move -> jump -> land -> restart.
+  preset_->setCurrentIndex(1);seed_->setValue(42);segments_->setValue(32);
+  if(!generate(false))return fail("generate");
+  // Median of 60 full repaints of the play view at 960 x 540 (software
+  // QPainter; frame-time comparison Explorer vs Character Studio sheet).
+  auto paint_median=[&]{
+   play_->resize(960,540);
+   QImage target(960,540,QImage::Format_ARGB32_Premultiplied);
+   std::vector<double> t;
+   for(int i=0;i<60;++i){QElapsedTimer c;c.start();play_->render(&target);t.push_back(c.nsecsElapsed()/1e6);}
+   std::sort(t.begin(),t.end());return t[t.size()/2];
+  };
+  double frame_ms=-1,explorer_ms=-1;
+  auto play=[&](bool full,QString& detail){
+   if(!set_playing(true))return false;
+   play_->stop();
+   const auto& g=play_->game();
+   stage::PlayInput idle;
+   for(int i=0;i<180;++i)play_->advance(1.0/60,idle);
+   bool ok=g.player().grounded&&g.deaths()==0&&play_->custom_player();
+   if(full&&ok){
+    const double x0=g.player().x;
+    stage::PlayInput run;run.move=1;double last=x0-1;
+    for(int i=0;i<90;++i){run.jump=g.player().grounded&&g.player().x<=last;last=g.player().x;play_->advance(1.0/60,run);}
+    const double x1=g.player().x;
+    for(int i=0;i<60;++i)play_->advance(1.0/60,idle);
+    stage::PlayInput hop;hop.jump=true;play_->advance(1.0/60,hop);
+    for(int i=0;i<6;++i)play_->advance(1.0/60,idle);
+    const bool air=!g.player().grounded;
+    for(int i=0;i<120;++i)play_->advance(1.0/60,idle);
+    const bool land=g.player().grounded;
+    play_->resize(960,540);
+    const QImage shot=play_->grab().toImage();
+    frame_ms=paint_median();
+    shot.save(QDir(doc_->folder()).absoluteFilePath("play-fighter.png"));
+    play_->restart();
+    ok=x1>x0+100&&air&&land&&std::abs(g.player().x-x0)<64&&!shot.isNull();
+    detail=QStringLiteral("ran %1 px, jump %2, landed %3").arg(x1-x0,0,'f',0).arg(air?"yes":"NO").arg(land?"yes":"NO");
+   }
+   set_playing(false);
+   return ok;
+  };
+  QString detail;
+  if(!play(true,detail))return fail("play "+detail);
+  // Save, close, reopen, play again with the same selection.
+  const QString file=doc_->path();
+  if(!doc_->save())return fail("save");
+  doc_->close();
+  if(!doc_->open(file,false))return fail("reopen");
+  refresh();
+  sel=player::selection(*doc_);
+  QString again;
+  if(!sel.character||player_->currentIndex()!=1||!play(false,again))return fail("selection or play after reopen");
+  // Missing asset: Explorer plays, the selection stays.
+  const auto path=QDir(doc_->folder()).absoluteFilePath(sel.sheet);
+  QFile::rename(path,path+".moved");
+  const bool started=set_playing(true);
+  const bool fellBack=started&&!play_->custom_player()&&player::selection(*doc_).character&&player_->currentIndex()==1;
+  set_playing(false);
+  QFile::rename(path+".moved",path);
+  if(!fellBack)return fail("missing sprite did not fall back with the selection kept");
+  // Outfit change: stale notice, Refresh records the new revision.
+  doc_->apply("Outfit",[&]{auto o=doc_->state().value("appearance").toObject();o["pattern"]="check";
+   o["outfitRevision"]=o.value("outfitRevision").toInt()+1;doc_->state()["appearance"]=o;return true;});
+  bool stale=false;player::load_sheet(*doc_,note,&stale);
+  refresh_player_->click();
+  const auto refreshed=player::selection(*doc_);
+  bool staleAfter=true;player::load_sheet(*doc_,note,&staleAfter);
+  if(!stale||staleAfter||refreshed.revision!=sel.revision+1||refreshed.signature==sel.signature)
+   return fail("outfit change not detected or refresh did not update");
+  // Older projects (no selection) keep the built-in Explorer.
+  player::select_explorer(*doc_);sync_player();
+  const bool explorer=set_playing(true)&&!play_->custom_player()&&player_->currentIndex()==0;
+  if(explorer){play_->stop();explorer_ms=paint_median();}
+  set_playing(false);
+  if(!explorer)return fail("Explorer fallback");
+  log+=QStringLiteral("Stage: Character Studio player ok - Kestrel r%1 sig %2, bake %3 ms, texture yellow px %4 vs plain %5, %6; save/reopen kept; missing sprite -> Explorer, selection kept; outfit change -> stale -> refresh r%7; paint median %8 ms fighter vs %9 ms Explorer\n")
+   .arg(sel.revision).arg(sel.signature).arg(bake_ms).arg(patterned).arg(flat).arg(detail).arg(refreshed.revision).arg(frame_ms,0,'f',2).arg(explorer_ms,0,'f',2);
+  return true;
  }
  // Generate -> Play -> save -> reopen -> Play (issue 14 handoff for #343):
  // generated terrain must carry the start point the Core helper computes for

@@ -1,4 +1,5 @@
 #include "cinema_renderer.hpp"
+#include "cinema_outfit.hpp"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -36,13 +37,14 @@ struct Renderer::Data {
  QOpenGLVertexArrayObject vao;
  QOpenGLBuffer vertices,indices{QOpenGLBuffer::IndexBuffer};
  std::unique_ptr<Fbo> shadow,screen;
- GLuint noise=0,skin[2]{};
+ GLuint noise=0,skin[2]{},outfit[2]{};
  float lidWeight=0;
  std::vector<Vertex> face;
  ~Data(){
   if(gl&&context.makeCurrent(surface)){
    gl->glDeleteTextures(1,&noise);
    gl->glDeleteTextures(2,skin);
+   gl->glDeleteTextures(2,outfit);
   }
  }
 };
@@ -67,7 +69,7 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
      !p.addShaderFromSourceCode(QOpenGLShader::Fragment,header+"#define FRAGMENT\n"+source))return false;
   p.bindAttributeLocation("point",0);p.bindAttributeLocation("normal",1);
   p.bindAttributeLocation("color",2);p.bindAttributeLocation("joint",3);p.bindAttributeLocation("surface",4);
-  p.bindAttributeLocation("influence",5);
+  p.bindAttributeLocation("influence",5);p.bindAttributeLocation("cloth",6);
   return p.link();
  };
  if(!compile(r.actor,"ACTOR")||!compile(r.cast,"CAST")||!compile(r.land,"LAND"))
@@ -83,6 +85,7 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
  attribute(0,offsetof(Vertex,position),3);attribute(1,offsetof(Vertex,normal),3);
  attribute(2,offsetof(Vertex,color),3);attribute(3,offsetof(Vertex,joint),1);
  attribute(4,offsetof(Vertex,material),2);attribute(5,offsetof(Vertex,secondary),2);
+ attribute(6,offsetof(Vertex,cloth),3);
  r.vao.release();
  // A depth attachment selects the highest blocker along each sun ray.
  r.shadow=std::make_unique<Fbo>(1024,1024,Fbo::Depth);
@@ -114,17 +117,47 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
    gl->glGenerateMipmap(GL_TEXTURE_2D);
   }
  }
+ if(!scene.outfit.empty()){
+  // The same generated images the GLB embeds (cinema_outfit.hpp).
+  gl->glGenTextures(2,r.outfit);
+  for(int i=0;i<2;++i){
+   const auto data=outfit_texture(scene.recipe.model,scene.recipe.appearance,i+1).convertToFormat(QImage::Format_RGBA8888);
+   gl->glBindTexture(GL_TEXTURE_2D,r.outfit[i]);
+   gl->glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,data.width(),data.height(),0,GL_RGBA,GL_UNSIGNED_BYTE,data.constBits());
+   for(auto k:{GL_TEXTURE_WRAP_S,GL_TEXTURE_WRAP_T})gl->glTexParameteri(GL_TEXTURE_2D,k,GL_REPEAT);
+   gl->glGenerateMipmap(GL_TEXTURE_2D);
+  }
+ }
  r.context.doneCurrent();
  return {};
 }
 
-QImage Renderer::frame(const Scene& scene,int index){
+QImage Renderer::frame(const Scene& scene,int index){return render(scene,index,nullptr,nullptr);}
+
+QImage Renderer::sprite(const Scene& scene,int index,float fill,float feet){
+ if(index<0||index>=int(scene.poses.size())||!d->screen)return {};
+ // Look along +x so forward travel (+z) is screen-right; follow the root.
+ const auto root=scene.poses[index][0].position;
+ const float tall=1.9f*scene.scale/fill;           // world units covered by the image height
+ const float aspect=float(d->screen->width())/d->screen->height();
+ const QVector3D focus(0,0,root.z());
+ const QVector3D eye=focus-QVector3D(10*scene.scale,0,0);
+ QMatrix4x4 vp;
+ // Ground (y = 0) sits `feet` of the way down the image.
+ const float bottom=-(1-feet)*tall,top=bottom+tall;
+ vp.ortho(-tall*aspect/2,tall*aspect/2,bottom,top,.1f,40*scene.scale);
+ vp.lookAt(eye,focus,{0,1,0});
+ return render(scene,index,&vp,&eye);
+}
+
+QImage Renderer::render(const Scene& scene,int index,const QMatrix4x4* camera,const QVector3D* fixedEye){
  auto& r=*d;
- if(index<0||index>=scene.recipe.frames||!r.screen||!r.context.makeCurrent(r.surface))return {};
+ if(index<0||index>=int(scene.poses.size())||(!camera&&index>=scene.recipe.frames)||!r.screen||!r.context.makeCurrent(r.surface))return {};
  auto* gl=r.gl;
  const auto& pose=scene.poses[index];
  QVector3D eye;
- const auto vp=scene.camera(index,eye);
+ const auto vp=camera?*camera:scene.camera(index,eye);
+ if(fixedEye)eye=*fixedEye;
  std::array<QMatrix4x4,52> bones;
  for(size_t j=0;j<bones.size();++j){
   bones[j].translate(pose[j].position);bones[j].rotate(pose[j].rotation);bones[j].translate(-scene.joints[j].bind);
@@ -153,12 +186,21 @@ QImage Renderer::frame(const Scene& scene,int index){
  bind(r.cast);draw();
  gl->glDisable(GL_DEPTH_TEST);
  r.screen->bind();gl->glViewport(0,0,r.screen->width(),r.screen->height());
+ gl->glClearColor(0,0,0,0);
  gl->glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
  gl->glActiveTexture(GL_TEXTURE1);gl->glBindTexture(GL_TEXTURE_2D,r.noise);
  gl->glActiveTexture(GL_TEXTURE0);gl->glBindTexture(GL_TEXTURE_2D,r.shadow->texture());
- bind(r.land);r.land.setUniformValue("shade",0);r.land.setUniformValue("field",1);
- r.land.setUniformValue("inverseVP",vp.inverted());gl->glDrawArrays(GL_TRIANGLES,0,3);
+ if(!camera){ // sprites: no ground or sky, so the background stays transparent
+  bind(r.land);r.land.setUniformValue("shade",0);r.land.setUniformValue("field",1);
+  r.land.setUniformValue("inverseVP",vp.inverted());gl->glDrawArrays(GL_TRIANGLES,0,3);
+ }
  gl->glEnable(GL_DEPTH_TEST);bind(r.actor);r.actor.setUniformValue("vp",vp);
+ r.actor.setUniformValue("outfitOn",r.outfit[0]!=0);
+ if(r.outfit[0]){
+  for(int i=0;i<2;++i){gl->glActiveTexture(GL_TEXTURE4+i);gl->glBindTexture(GL_TEXTURE_2D,r.outfit[i]);}
+  r.actor.setUniformValue("outfitTop",4);r.actor.setUniformValue("outfitBottoms",5);
+  gl->glActiveTexture(GL_TEXTURE0);
+ }
  if(scene.recipe.portrait){
   for(int i=0;i<2;++i){
    gl->glActiveTexture(GL_TEXTURE2+i);gl->glBindTexture(GL_TEXTURE_2D,r.skin[i]);
@@ -168,7 +210,8 @@ QImage Renderer::frame(const Scene& scene,int index){
  }
  r.actor.setUniformValue("shade",0);r.actor.setUniformValue("field",1);draw();
  r.vao.release();
- auto image=r.screen->toImage().convertToFormat(QImage::Format_RGB888);
+ auto image=camera?r.screen->toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied)
+                  :r.screen->toImage().convertToFormat(QImage::Format_RGB888);
  const bool ok=gl->glGetError()==GL_NO_ERROR;
  r.context.doneCurrent();
  return ok?image:QImage{};

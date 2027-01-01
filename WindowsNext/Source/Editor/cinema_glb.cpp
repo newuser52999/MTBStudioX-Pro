@@ -68,6 +68,13 @@ struct Binary {
 };
 }
 
+QVector2D outfit_uv(const Scene& scene,quint32 vertex,int bone){
+ constexpr float turn=2*std::numbers::pi_v<float>;
+ const auto& p=scene.vertices[vertex].position;
+ const auto d=p-scene.joints[bone].bind;
+ return {std::atan2(d.x(),d.z())/turn+.5f,-4*p.y()/scene.scale};
+}
+
 QByteArray Scene::glb()const{
  static_assert(QSysInfo::ByteOrder==QSysInfo::LittleEndian);
  if(vertices.empty()||poses.empty())return {};
@@ -200,15 +207,10 @@ QByteArray Scene::glb()const{
   std::vector<quint32> local;
   std::map<quint64,quint32> welded;
   QVector3D lo=vertices[garment.front()].position,hi=lo;
-  constexpr float turn=2*std::numbers::pi_v<float>;
   for(std::size_t t=0;t<garment.size();t+=3){
    const int bone=int(vertices[garment[t]].joint);
-   const QVector3D centre=joints[bone].bind;
    float u[3];
-   for(int k=0;k<3;++k){
-    const auto d=vertices[garment[t+k]].position-centre;
-    u[k]=std::atan2(d.x(),d.z())/turn+.5f;
-   }
+   for(int k=0;k<3;++k)u[k]=outfit_uv(*this,garment[t+k],bone).x();
    const float high=std::max({u[0],u[1],u[2]});
    for(int k=0;k<3;++k){
     const auto index=garment[t+k];
@@ -220,7 +222,7 @@ QByteArray Scene::glb()const{
      for(int c=0;c<3;++c){lo[c]=std::min(lo[c],v.position[c]);hi[c]=std::max(hi[c],v.position[c]);}
      append(position,v.position);append(normal,v.normal);
      // Two repeats around the body, four per metre of height.
-     uv.insert(uv.end(),{2*(u[k]+(wrap?1.f:0.f)),-4*v.position.y()/scale});
+     uv.insert(uv.end(),{2*(u[k]+(wrap?1.f:0.f)),outfit_uv(*this,index,bone).y()});
      ids.insert(ids.end(),{quint16(v.joint),quint16(v.secondary),0,0});
      weights.insert(weights.end(),{1-v.blend,v.blend,0,0});
     }

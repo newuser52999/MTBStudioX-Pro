@@ -1,0 +1,37 @@
+#pragma once
+// Stage Studio player from Character Studio: bakes the project's Studio
+// character (with its outfit texture) into the same 7 x 3 sheet of 256-px
+// cells that the built-in Explorer sprite uses, with the cinema renderer.
+// Baking needs desktop OpenGL 3.3 and runs on the GUI thread when the user
+// selects or refreshes the player, never during play.
+#include "../Core/character_model.hpp"
+#include <QImage>
+#include <QJsonObject>
+#include <QString>
+
+namespace mtb::editor {
+class EditorDocument;
+namespace player {
+constexpr int cell=256,columns=7,rows=3;
+// Cell 0 idle; cells 1-20 one running stride (cells 9 and 19 double as the
+// rising and falling poses, as in the Explorer sheet).
+QImage bake_sheet(const character::CharacterModel& model,const QJsonObject& appearance,QString& error);
+// Selection stored in the project state under "stagePlayer".
+struct Selection {
+ bool character=false;   // false: built-in Explorer
+ QString name,signature,sheet,sha256;
+ int revision=0;
+};
+Selection selection(const EditorDocument& doc);
+// Bakes, stores Assets/Player/<name>-<signature>.png and records the
+// selection as one undoable edit. Returns an error text on failure, with
+// the document unchanged.
+QString select_character(EditorDocument& doc);
+QString select_explorer(EditorDocument& doc);
+// Sheet to play with. Falls back to an empty image (Explorer) when the file
+// is missing, unreadable or altered; `note` then says why. The selection
+// itself is never changed here. `stale` is set when the outfit changed
+// after baking.
+QImage load_sheet(const EditorDocument& doc,QString& note,bool* stale=nullptr);
+}
+}
