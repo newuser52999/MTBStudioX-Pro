@@ -700,7 +700,8 @@ void fit_character(Scene& scene){
  for(std::size_t i=0;i<scene.outfit.size();++i)if(scene.outfit[i]){
   auto& v=scene.vertices[i];
   const auto uv=outfit_uv(scene,quint32(i),int(v.joint));
-  v.cloth={2*uv.x(),uv.y(),float(scene.outfit[i])};
+  const float a=(uv.x()-.5f)*2*std::numbers::pi_v<float>;
+  v.cloth={std::sin(a),std::cos(a),uv.y(),float(scene.outfit[i])};
  }
  if(scene.recipe.appearance.value("human").toBool(true))design.human_portrait();
  else design.portrait();

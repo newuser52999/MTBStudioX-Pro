@@ -10,10 +10,38 @@
 #include <QFile>
 #include <QOffscreenSurface>
 #include <QPainter>
+#include <QFileInfo>
+#include <QJsonDocument>
 #include <QSaveFile>
+#include <locale>
+#include <sstream>
 
 namespace mtb::editor::player {
 namespace {
+constexpr qint64 max_sheet_bytes=16ll*1024*1024;
+// Everything the baked sheet depends on: the whole character model and the
+// appearance (review F3: the outfit signature alone missed colour, body,
+// hair and skin changes on plain outfits).
+QString inputs_hash(const character::CharacterModel& model,const QJsonObject& appearance){
+ std::ostringstream out;out.imbue(std::locale::classic());out.precision(17);
+ model.save(out);
+ QCryptographicHash h(QCryptographicHash::Sha256);
+ h.addData(QByteArray::fromStdString(out.str()));
+ h.addData(QJsonDocument(appearance).toJson(QJsonDocument::Compact));
+ return QString::fromLatin1(h.result().toHex().left(16));
+}
+// Review F2: only a regular file directly under the project's Assets/Player.
+bool confined_sheet(const QString& folder,const QString& relative,QString& absolute){
+ if(folder.isEmpty()||!relative.startsWith("Assets/Player/")||relative.contains("..")||relative.contains('\\')||
+    QFileInfo(relative).isAbsolute()||relative.count('/')!=2)return false;
+ const QDir root(folder);
+ const QFileInfo info(root.absoluteFilePath(relative));
+ if(info.isSymLink()||!info.isFile()||info.size()<=0||info.size()>max_sheet_bytes)return false;
+ const auto players=QDir(root.absoluteFilePath("Assets/Player")).canonicalPath();
+ absolute=info.canonicalFilePath();
+ return !players.isEmpty()&&!absolute.isEmpty()&&QFileInfo(absolute).absolutePath()==players&&
+        path_is_within(to_path(absolute),to_path(root.canonicalPath()));
+}
 QString safe_name(QString name){
  name.replace(QRegularExpression("[^A-Za-z0-9_-]"),"_");
  return name.left(32).isEmpty()?QStringLiteral("player"):name.left(32);
@@ -82,6 +110,7 @@ QString select_character(EditorDocument& doc){
  if(!out.open(QIODevice::WriteOnly)||out.write(png)!=png.size()||!out.commit())return QObject::tr("Cannot store the player sprite.");
  const bool ok=doc.apply(QObject::tr("Play as %1").arg(name),[&]{
   doc.state()["stagePlayer"]=QJsonObject{{"source","character"},{"name",name},{"signature",signature},
+   {"inputs",inputs_hash(doc.character(),appearance)},
    {"revision",appearance.value("outfitRevision").toInt()},{"sheet",relative},{"sha256",QString::fromLatin1(hash)}};
   return true;
  });
@@ -98,9 +127,14 @@ QImage load_sheet(const EditorDocument& doc,QString& note,bool* stale){
  if(stale)*stale=false;
  const auto s=selection(doc);
  if(!s.character)return {};
- QFile file(QDir(doc.folder()).absoluteFilePath(s.sheet));
+ QString absolute;
  QByteArray bytes;
- if(s.sheet.contains("..")||!file.open(QIODevice::ReadOnly)||(bytes=file.readAll()).isEmpty()){
+ if(!confined_sheet(doc.folder(),s.sheet,absolute)){
+  note=QObject::tr("%1's player sprite is missing or not a project file (%2). Playing as Explorer; %1 stays selected - use Refresh to rebuild it.").arg(s.name,s.sheet);
+  return {};
+ }
+ QFile file(absolute);
+ if(!file.open(QIODevice::ReadOnly)||(bytes=file.read(max_sheet_bytes)).isEmpty()){
   note=QObject::tr("%1's player sprite is missing (%2). Playing as Explorer; %1 stays selected - use Refresh to rebuild it.").arg(s.name,s.sheet);
   return {};
  }
@@ -113,10 +147,10 @@ QImage load_sheet(const EditorDocument& doc,QString& note,bool* stale){
   note=QObject::tr("%1's player sprite cannot be read. Playing as Explorer; %1 stays selected.").arg(s.name);
   return {};
  }
- const auto current=cinema::outfit_signature(doc.character(),doc.state().value("appearance").toObject());
- if(current!=s.signature){
+ const auto stored=doc.state().value("stagePlayer").toObject().value("inputs").toString();
+ if(stored!=inputs_hash(doc.character(),doc.state().value("appearance").toObject())){
   if(stale)*stale=true;
-  note=QObject::tr("%1's outfit changed after the player sprite was made (revision %2). Use Refresh to update it.").arg(s.name).arg(s.revision);
+  note=QObject::tr("%1 changed in Character Studio after the player sprite was made (outfit revision %2). Use Refresh to update it.").arg(s.name).arg(s.revision);
  }
  return sheet;
 }

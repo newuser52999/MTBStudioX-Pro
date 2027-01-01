@@ -18,6 +18,7 @@
 #include <QUndoStack>
 #include <algorithm>
 #include <cstring>
+#include <numbers>
 
 namespace mtb::editor::cinema {
 int creator_test(const QString& output){
@@ -183,6 +184,34 @@ int creator_test(const QString& output){
   bad.clear();s2=takes_needing_render(doc,&bad);
   check(std::find(bad.begin(),bad.end(),second)!=bad.end(),"take truncated after JSON reported unreadable");
   { QFile f(p2);f.open(QIODevice::WriteOnly|QIODevice::Truncate);f.write(keep); }
+ }
+ // B2 review F1: no outfit triangle may interpolate across the texture
+ // wrap in the renderer (it smeared two repeats into one triangle).
+ {
+  auto r=Recipe::from(doc.character(),{{"palette","studio"}});
+  r.appearance=appearance();r.appearance["pattern"]="chevron";r.shots="wide:2";
+  Scene sc;
+  int across=0,total=0,seam=0,poles=0;
+  if(sc.build(r))for(std::size_t i=0;i<sc.indices.size();i+=3){
+   if(sc.vertices[sc.indices[i]].cloth.w()<.5f)continue;
+   ++total;
+   // A seam triangle is narrow the short way round but spans > half a turn
+   // in raw u. The renderer must receive it as unit directions (the shader
+   // then derives u per fragment), never as raw u. Wide pole triangles are
+   // the known cap/pole distortion and are only counted.
+   float shortWay=0,lo=9,hi=-9;bool unit=true;
+   for(int k=0;k<3;++k){
+    const auto& p=sc.vertices[sc.indices[i+k]].cloth;const auto& q=sc.vertices[sc.indices[i+(k+1)%3]].cloth;
+    const float dot=std::clamp(p.x()*q.x()+p.y()*q.y(),-1.f,1.f);
+    shortWay=std::max(shortWay,std::acos(dot)/(2*std::numbers::pi_v<float>));
+    const float u=std::atan2(p.x(),p.y())/(2*std::numbers::pi_v<float>)+.5f;lo=std::min(lo,u);hi=std::max(hi,u);
+    unit&=std::abs(p.x()*p.x()+p.y()*p.y()-1)<1e-3f;
+   }
+   if(shortWay>.25f){++poles;continue;}
+   if(hi-lo>.5f){++seam;across+=!unit;}
+  }
+  log<<"     outfit triangles "<<total<<", seam "<<seam<<" (raw-u "<<across<<"), pole/cap "<<poles<<Qt::endl;
+  check(total>0&&seam>0&&across==0,"renderer outfit UVs unwrap at the seam");
  }
  if(!check(doc.save(),"save"))return 5;
  const auto saved=doc.snapshot();

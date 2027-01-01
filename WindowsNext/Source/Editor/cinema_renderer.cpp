@@ -85,7 +85,7 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
  attribute(0,offsetof(Vertex,position),3);attribute(1,offsetof(Vertex,normal),3);
  attribute(2,offsetof(Vertex,color),3);attribute(3,offsetof(Vertex,joint),1);
  attribute(4,offsetof(Vertex,material),2);attribute(5,offsetof(Vertex,secondary),2);
- attribute(6,offsetof(Vertex,cloth),3);
+ attribute(6,offsetof(Vertex,cloth),4);
  r.vao.release();
  // A depth attachment selects the highest blocker along each sun ray.
  r.shadow=std::make_unique<Fbo>(1024,1024,Fbo::Depth);

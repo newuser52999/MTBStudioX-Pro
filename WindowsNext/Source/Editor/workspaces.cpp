@@ -636,7 +636,11 @@ public:
   auto* playerLabel=new QLabel(tr("Player"));
   side->addWidget(playerLabel);side->addLayout(playerRow);
   connect(player_,&QComboBox::activated,this,[this](int index){
-   const auto error=player_->itemData(index).toString()=="character"?player::select_character(*doc_):player::select_explorer(*doc_);
+   const bool character=player_->itemData(index).toString()=="character";
+   // Re-picking an up-to-date character keeps the stored sheet (review F4).
+   QString note;bool stale=false;
+   if(character&&player::selection(*doc_).character&&!player::load_sheet(*doc_,note,&stale).isNull()&&!stale)return;
+   const auto error=character?player::select_character(*doc_):player::select_explorer(*doc_);
    if(!error.isEmpty())Q_EMIT doc_->message(error);
    sync_player();
   });
@@ -688,6 +692,7 @@ public:
   if(!on){
    play_->stop();views_->setCurrentWidget(dx12_->isChecked()?static_cast<QWidget*>(native_):view_);
    play_button_->setText(tr("▶ Play test"));dx12_->setEnabled(true);
+   player_->setEnabled(true);refresh_player_->setEnabled(player::selection(*doc_).character);
    return true;
   }
   if(dx12_->isChecked()){const QSignalBlocker b(dx12_);dx12_->setChecked(false);set_native(false);}
@@ -700,6 +705,7 @@ public:
   }
   views_->setCurrentWidget(play_);play_->setFocus();
   play_button_->setText(tr("■ Stop play test"));dx12_->setEnabled(false);
+  player_->setEnabled(false);refresh_player_->setEnabled(false); // no bake while playing
   return true;
  }
  void hideEvent(QHideEvent* e)override{if(play_->running())set_playing(false);if(dx12_->isChecked()){const QSignalBlocker b(dx12_);dx12_->setChecked(false);set_native(false);}Workspace::hideEvent(e);}
@@ -1080,6 +1086,27 @@ public:
   bool staleAfter=true;player::load_sheet(*doc_,note,&staleAfter);
   if(!stale||staleAfter||refreshed.revision!=sel.revision+1||refreshed.signature==sel.signature)
    return fail("outfit change not detected or refresh did not update");
+  // Review corrections (each reproduced before its fix):
+  // F2: the stored sheet path must stay inside the project's player folder.
+  {
+   const auto keep=doc_->state().value("stagePlayer").toObject();
+   QFile::link(QStringLiteral("/etc/hostname"),QDir(doc_->folder()).absoluteFilePath("Assets/Player/link.png"));
+   for(const QString bad:{QStringLiteral("/etc/hostname"),QStringLiteral("/dev/zero"),QStringLiteral("Assets/Player/link.png"),QStringLiteral("Assets/../../x.png")}){
+    auto o=keep;o["sheet"]=bad;doc_->state()["stagePlayer"]=o;
+    QString why;
+    if(!player::load_sheet(*doc_,why).isNull()||why.isEmpty())return fail("unsafe sheet path accepted: "+bad);
+   }
+   QFile::remove(QDir(doc_->folder()).absoluteFilePath("Assets/Player/link.png"));
+   doc_->state()["stagePlayer"]=keep;
+  }
+  // F3: a plain-outfit colour change is stale too.
+  {
+   doc_->apply("Plain",[&]{auto o=doc_->state().value("appearance").toObject();o.remove("pattern");doc_->state()["appearance"]=o;return true;});
+   refresh_player_->click();
+   doc_->apply("Top colour",[&]{auto o=doc_->state().value("appearance").toObject();o["top"]="#1F5E8E";doc_->state()["appearance"]=o;return true;});
+   bool plainStale=false;player::load_sheet(*doc_,note,&plainStale);
+   if(!plainStale)return fail("plain outfit colour change not reported stale");
+  }
   // Older projects (no selection) keep the built-in Explorer.
   player::select_explorer(*doc_);sync_player();
   const bool explorer=set_playing(true)&&!play_->custom_player()&&player_->currentIndex()==0;

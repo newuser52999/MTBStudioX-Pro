@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QMatrix4x4>
 #include <QVector2D>
+#include <QVector4D>
 #include <QSize>
 #include <QStringList>
 #include <array>
@@ -36,8 +37,9 @@ struct Vertex {
  QVector3D position,normal,color;
  float joint,material,roughness;
  float secondary=0,blend=0;
- // Studio outfit texture coordinates and garment (0 none, 1 top, 2 bottoms).
- QVector3D cloth{};
+ // Studio outfit for the renderer: unit direction around the bone (x, z),
+ // v, garment (0 none, 1 top, 2 bottoms). The shader derives u per fragment.
+ QVector4D cloth{};
 };
 struct Joint {
  QString name;
