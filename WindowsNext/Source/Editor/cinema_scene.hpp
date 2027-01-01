@@ -58,6 +58,9 @@ struct Scene {
  float blink(int frame)const;
  std::vector<Joint> joints;
  std::vector<Pose> poses;
+ // Studio characters only: 1 = top, 2 = bottoms, 0 = elsewhere, for the
+ // patterned outfit. Empty when the pattern is "none".
+ std::vector<quint8> outfit;
  float scale=1,armClearance=0;
  bool build(Recipe input);
  QByteArray glb()const;

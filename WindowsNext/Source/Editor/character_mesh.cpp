@@ -1,6 +1,7 @@
 #include "cinema_scene.hpp"
 #include "character_style.hpp"
 #include "human_head_data.hpp"
+#include "cinema_outfit.hpp"
 #include <cmath>
 #include <numbers>
 #include <tuple>
@@ -647,6 +648,17 @@ struct Tailor {
 void fit_character(Scene& scene){
  Tailor design{scene,scene.recipe.model,scene.recipe.appearance};
  design.outfit();
+ scene.outfit.clear();
+ if(outfit_pattern(scene.recipe.appearance)!="none"){
+  // Tag the garment shells by their baked dye so the GLB can give them
+  // the procedural texture; trim, shoes and skin stay vertex coloured.
+  const V shirt=linear(design.paint(style::top)),pants=linear(design.paint(style::bottom));
+  scene.outfit.resize(scene.vertices.size());
+  for(std::size_t i=0;i<scene.vertices.size();++i){
+   const auto& c=scene.vertices[i].color;
+   scene.outfit[i]=c==shirt?1:c==pants?2:0;
+  }
+ }
  // Both ends of a seam use the same bind-space weight field. The GLB,
  // lit pass and shadow pass all consume these two normalized influences.
  const auto smooth=[](float t){
@@ -674,5 +686,6 @@ void fit_character(Scene& scene){
  }
  if(scene.recipe.appearance.value("human").toBool(true))design.human_portrait();
  else design.portrait();
+ if(!scene.outfit.empty())scene.outfit.resize(scene.vertices.size(),0);
 }
 }

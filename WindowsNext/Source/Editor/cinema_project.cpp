@@ -9,10 +9,13 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonArray>
 #include <QProcess>
 #include <QSaveFile>
 #include <QTemporaryDir>
 #include <cmath>
+#include <cstring>
 
 namespace mtb::editor::cinema {
 namespace {
@@ -121,5 +124,29 @@ QString import_movie(EditorDocument& doc,const QString& source){
  }
  if(!duration)return QObject::tr("Could not decode the video or determine its duration.");
  return stage(doc,nullptr,{},source,duration,nullptr);
+}
+
+int glb_outfit_revision(const QByteArray& glb){
+ if(glb.size()<20||!glb.startsWith("glTF"))return 0;
+ quint32 length=0;
+ std::memcpy(&length,glb.constData()+12,4);
+ if(glb.mid(16,4)!="JSON"||length>quint32(glb.size()-20))return 0;
+ const auto json=QJsonDocument::fromJson(glb.mid(20,length)).object();
+ int revision=0;
+ for(const auto& m:json.value("materials").toArray())
+  revision=std::max(revision,m.toObject().value("extras").toObject().value("mtbOutfitRevision").toInt());
+ return revision;
+}
+
+std::vector<quint64> takes_needing_render(const EditorDocument& doc,std::vector<quint64>* missing){
+ const int current=doc.state().value("appearance").toObject().value("outfitRevision").toInt();
+ std::vector<quint64> stale;
+ for(const auto& asset:doc.session().assets().records()){
+  if(asset.kind!=AssetKind::Character||asset.relative_source.find("Assets/Cinema/")!=0)continue;
+  QFile file(doc.absolute_asset_path(asset));
+  if(!file.open(QIODevice::ReadOnly)){if(missing)missing->push_back(asset.id);continue;}
+  if(glb_outfit_revision(file.read(limit))<current)stale.push_back(asset.id);
+ }
+ return stale;
 }
 }

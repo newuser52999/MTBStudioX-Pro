@@ -50,6 +50,8 @@ int main(int argc,char** argv){
  parser.addOption(cinema_qhd);
  parser.addOption(cinema_uhd);
  parser.addOption(cinema_gpu);
+ QCommandLineOption creator_test("creator-test","Design a fighter in Character Studio, store takes and check outfit revisions.","folder");
+ parser.addOption(creator_test);
  QCommandLineOption startup_check(QStringLiteral("startup-check"),QStringLiteral("Print the time until the first window is painted, then exit."));
  parser.addOption(startup_check);
  parser.addPositionalArgument(QStringLiteral("project"),QStringLiteral("Project (.mtbx) to open."));
@@ -78,6 +80,7 @@ int main(int argc,char** argv){
  if(parser.isSet(cinema_uhd))return mtb::editor::cinema::test(parser.value(cinema_uhd),4);
  if(parser.isSet(cinema_qhd))return mtb::editor::cinema::test(parser.value(cinema_qhd),3);
  if(parser.isSet(cinema_full))return mtb::editor::cinema::test(parser.value(cinema_full),2);
+ if(parser.isSet(creator_test))return mtb::editor::cinema::creator_test(parser.value(creator_test));
  if(parser.isSet(cinema_test))return mtb::editor::cinema::test(parser.value(cinema_test),0);
  const qint64 app_ms=since_start.elapsed();
  mtb::editor::MainWindow window;

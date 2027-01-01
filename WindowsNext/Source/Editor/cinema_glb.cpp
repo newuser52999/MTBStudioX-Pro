@@ -1,6 +1,10 @@
 #include "cinema_scene.hpp"
 #include "cinema_materials.hpp"
 #include "cinema_portrait.hpp"
+#include "cinema_outfit.hpp"
+#include <cmath>
+#include <map>
+#include <numbers>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSysInfo>
@@ -82,6 +86,21 @@ QByteArray Scene::glb()const{
      id!=vertices[b].material||id!=vertices[c].material)return {};
   batches[unsigned(id)].insert(batches[unsigned(id)].end(),{a,b,c});
  }
+ // Patterned Studio outfits: garment triangles leave the vertex-coloured
+ // Studio primitive for a textured one (appended after all finishes).
+ std::array<std::vector<quint32>,3> garments;
+ if(!outfit.empty()){
+  if(outfit.size()!=vertices.size()||!blinkOffsets.empty())return {};
+  auto& studio=batches[std::size_t(Finish::Studio)];
+  std::vector<quint32> rest;
+  for(std::size_t i=0;i<studio.size();i+=3){
+   const auto g=outfit[studio[i]];
+   auto& into=g&&g<3&&g==outfit[studio[i+1]]&&g==outfit[studio[i+2]]?garments[g]:rest;
+   into.insert(into.end(),{studio[i],studio[i+1],studio[i+2]});
+  }
+  studio.swap(rest);
+ }
+ bool portraitTextures=false;
  List materials,primitives,images,textures;
  constexpr auto unused=std::numeric_limits<quint32>::max();
  std::vector<quint32> local(vertices.size(),unused);
@@ -99,6 +118,8 @@ QByteArray Scene::glb()const{
   if(i==std::size_t(Finish::Hair))material["doubleSided"]=true;
   const bool skinSurface=i==std::size_t(Finish::Skin);
   if(skinSurface){
+   portraitTextures=true;
+   const int first=int(textures.size());
    for(auto path:{":/editor/skin.jpg",":/editor/skin-normal.jpg"}){
     QFile file(path);
     if(!file.open(QIODevice::ReadOnly))return {};
@@ -110,10 +131,10 @@ QByteArray Scene::glb()const{
     while(bin.bytes.size()%4)bin.bytes.append(char(0));
    }
    auto pbr=material["pbrMetallicRoughness"].toObject();
-   pbr["baseColorTexture"]=Obj{{"index",0}};
+   pbr["baseColorTexture"]=Obj{{"index",first}};
    pbr["baseColorFactor"]=List{.72,.62,.54,1};
    material["pbrMetallicRoughness"]=pbr;
-   material["normalTexture"]=Obj{{"index",1},{"scale",.61}};
+   material["normalTexture"]=Obj{{"index",first+1},{"scale",.61}};
   }
   for(auto& index:batch){
    if(local[index]==unused){
@@ -158,6 +179,75 @@ QByteArray Scene::glb()const{
   }
   primitives.append(primitive);
   materials.append(material);
+ }
+ for(int g=1;g<3;++g){
+  const auto& garment=garments[g];
+  if(garment.empty())continue;
+  // Cylindrical UVs around each triangle's bone, unwrapped across the
+  // seam. Corners are welded per (vertex, bone, wrap) so no triangle
+  // stretches across the whole texture.
+  const auto png=outfit_png(recipe.model,recipe.appearance,g);
+  if(png.isEmpty())return {};
+  const int texture=int(textures.size());
+  textures.append(Obj{{"source",int(images.size())}});
+  images.append(Obj{{"bufferView",int(bin.views.size())},{"mimeType","image/png"},
+                    {"name",QString(g==1?"Top ":"Bottoms ")+outfit_pattern(recipe.appearance)}});
+  bin.views.append(Obj{{"buffer",0},{"byteOffset",int(bin.bytes.size())},{"byteLength",int(png.size())}});
+  bin.bytes+=png;
+  while(bin.bytes.size()%4)bin.bytes.append(char(0));
+  std::vector<float> position,normal,uv,weights;
+  std::vector<quint16> ids;
+  std::vector<quint32> local;
+  std::map<quint64,quint32> welded;
+  QVector3D lo=vertices[garment.front()].position,hi=lo;
+  constexpr float turn=2*std::numbers::pi_v<float>;
+  for(std::size_t t=0;t<garment.size();t+=3){
+   const int bone=int(vertices[garment[t]].joint);
+   const QVector3D centre=joints[bone].bind;
+   float u[3];
+   for(int k=0;k<3;++k){
+    const auto d=vertices[garment[t+k]].position-centre;
+    u[k]=std::atan2(d.x(),d.z())/turn+.5f;
+   }
+   const float high=std::max({u[0],u[1],u[2]});
+   for(int k=0;k<3;++k){
+    const auto index=garment[t+k];
+    const bool wrap=high-u[k]>.5f;
+    const quint64 key=(quint64(index)<<8)|(quint64(bone)<<1)|quint64(wrap);
+    auto [it,fresh]=welded.try_emplace(key,quint32(position.size()/3));
+    if(fresh){
+     const auto& v=vertices[index];
+     for(int c=0;c<3;++c){lo[c]=std::min(lo[c],v.position[c]);hi[c]=std::max(hi[c],v.position[c]);}
+     append(position,v.position);append(normal,v.normal);
+     // Two repeats around the body, four per metre of height.
+     uv.insert(uv.end(),{2*(u[k]+(wrap?1.f:0.f)),-4*v.position.y()/scale});
+     ids.insert(ids.end(),{quint16(v.joint),quint16(v.secondary),0,0});
+     weights.insert(weights.end(),{1-v.blend,v.blend,0,0});
+    }
+    local.push_back(it->second);
+   }
+  }
+  Obj attributes{
+   {"POSITION",bin.add(position,3,"VEC3",5126,34962,xyz(lo),xyz(hi))},
+   {"NORMAL",bin.add(normal,3,"VEC3",5126,34962)},
+   {"TEXCOORD_0",bin.add(uv,2,"VEC2",5126,34962)},
+   {"JOINTS_0",bin.add(ids,4,"VEC4",5123,34962)},
+   {"WEIGHTS_0",bin.add(weights,4,"VEC4",5126,34962)}};
+  const auto& cloth=surfaces[std::size_t(Finish::Fabric)];
+  materials.append(Obj{{"name",g==1?"Outfit top":"Outfit bottoms"},
+   {"pbrMetallicRoughness",Obj{{"metallicFactor",0},{"roughnessFactor",cloth.roughness},
+                               {"baseColorTexture",Obj{{"index",texture}}}}},
+   {"extras",Obj{{"mtbShading","texture"},{"mtbPattern",outfit_pattern(recipe.appearance)},
+                 {"mtbOutfitRevision",recipe.appearance.value("outfitRevision").toInt()}}}});
+  primitives.append(Obj{{"attributes",attributes},{"indices",bin.add(local,1,"SCALAR",5125,34963)},
+                        {"material",int(materials.size())-1}});
+  // Label the remaining Studio primitive: its colour is per-vertex.
+  for(int i=0;i<materials.size();++i){
+   auto m=materials[i].toObject();
+   if(m["name"].toString()==QLatin1String(surfaces[std::size_t(Finish::Studio)].name)){
+    m["extras"]=Obj{{"mtbShading","vertex colour"}};materials[i]=m;
+   }
+  }
  }
  List nodes,joint_ids,samplers,channels;
  for(int f=0;f<=recipe.frames;++f)times.push_back(float(f)/fps);
@@ -221,9 +311,11 @@ QByteArray Scene::glb()const{
   {"scene",0},{"scenes",List{Obj{{"nodes",List{0,int(joints.size())}}}}}};
  if(!images.isEmpty()){
   doc["images"]=images;doc["textures"]=textures;
-  auto asset=doc["asset"].toObject();
-  asset["copyright"]=QString::fromUtf8(portraitCredit);
-  doc["asset"]=asset;
+  if(portraitTextures){
+   auto asset=doc["asset"].toObject();
+   asset["copyright"]=QString::fromUtf8(portraitCredit);
+   doc["asset"]=asset;
+  }
  }
  auto header=QJsonDocument(doc).toJson(QJsonDocument::Compact);
  while(header.size()%4)header.append(' ');
