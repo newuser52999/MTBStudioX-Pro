@@ -1,6 +1,6 @@
 cmake_policy(SET CMP0007 NEW)
 # CTest: cmake/MtbNoFpContract.cmake picks the right flag for every compiler front end.
-foreach(combo "MSVC;MSVC;" "Clang;MSVC;/clang:-ffp-contract=off" "Clang;GNU;-ffp-contract=off" "GNU;GNU;-ffp-contract=off" "AppleClang;GNU;-ffp-contract=off")
+foreach(combo "MSVC;MSVC;" "Clang;MSVC;/clang:-ffp-contract=off" "Clang;GNU;-ffp-contract=off" "GNU;GNU;-ffp-contract=off" "GNU;;-ffp-contract=off" "AppleClang;GNU;-ffp-contract=off")
  list(GET combo 0 CMAKE_CXX_COMPILER_ID)
  list(GET combo 1 CMAKE_CXX_COMPILER_FRONTEND_VARIANT)
  list(LENGTH combo n)

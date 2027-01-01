@@ -736,7 +736,6 @@ public:
   const auto file=root.absoluteFilePath(relative);
   if(QFileInfo::exists(file)&&doc_->state().value("lastReplay").toObject().value("sha256").toString()==QString::fromLatin1(hash))return relative; // already recorded
   if(!QFileInfo::exists(file)){QSaveFile out(file);if(!out.open(QIODevice::WriteOnly)||out.write(text)!=text.size()||!out.commit())return {};}
-  if(doc_->state().value("lastReplay").toObject().value("sha256").toString()==QString::fromLatin1(hash))return relative; // file rewritten; record unchanged
   doc_->apply(tr("Record fight replay"),[&]{
    doc_->state()["lastReplay"]=QJsonObject{{"file",relative},{"sha256",QString::fromLatin1(hash)},
     {"steps",int(fight_->replay().steps.size())},{"final",QString::number(fight_->replay().steps.back().hash,16)},
@@ -1089,8 +1088,10 @@ public:
   {
    const auto path=QDir(doc_->folder()).absoluteFilePath(stored);
    QFile::remove(path);
+   const int undo=doc_->undo_stack()->count();
    store_replay();
    if(!QFileInfo::exists(path))return fail("deleted replay file not rewritten");
+   if(doc_->undo_stack()->count()!=undo)return fail("rewriting a deleted replay added an undo entry");
   }
   // Leaving mid-round and coming back: Enter starts a new round (review).
   fight_button_->click();
