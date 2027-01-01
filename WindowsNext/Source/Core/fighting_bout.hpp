@@ -6,6 +6,8 @@
 // gets neutral input. Advanced rules (cancels, parries, counters, supers...)
 // are not here: they arrive as ChatGPT modules behind this interface.
 #include "fighting_match_step.hpp"
+#include <algorithm>
+#include <cmath>
 
 namespace mtb::fighting {
 inline constexpr unsigned bout_version=1;
@@ -42,16 +44,20 @@ struct BoutState {
  unsigned bout_winner=0;   // 0 while running or a drawn bout
  std::uint64_t round_steps=0,steps=0;
  std::array<FighterReaction,2> reaction{};
+ std::uint64_t steps_per_second=100; // 1 / MatchConfig::dt, set by start_bout
+ std::uint64_t round_limit()const{return std::uint64_t(rules.round_seconds)*steps_per_second;}
  unsigned seconds_left()const{
   if(!rules.round_seconds)return 0;
-  const std::uint64_t total=std::uint64_t(rules.round_seconds)*100;
-  return round_steps>=total?0u:unsigned((total-round_steps+99)/100);
+  const auto total=round_limit();
+  return round_steps>=total?0u:unsigned((total-round_steps+steps_per_second-1)/steps_per_second);
  }
 };
 
 inline bool start_bout(BoutState& b,const MatchConfig& c,const BoutRules& rules){
  if(!valid_rules(rules)||!reset_match(b.match,c))return false;
- b.rules=rules;b.phase=BoutPhase::Intro;b.round=1;b.phase_left=rules.intro_steps;
+ b.rules=rules;b.round=1;b.phase_left=rules.intro_steps;
+ b.phase=rules.intro_steps?BoutPhase::Intro:BoutPhase::Fighting; // same as later rounds
+ b.steps_per_second=std::max<std::uint64_t>(1,std::uint64_t(std::llround(1.0/c.dt)));
  b.wins={};b.round_winner=0;b.round_end=RoundEnd::None;b.bout_winner=0;b.round_steps=0;b.steps=0;b.reaction={};
  return true;
 }
@@ -59,6 +65,7 @@ inline bool start_bout(BoutState& b,const MatchConfig& c,const BoutRules& rules)
 namespace bout_detail {
 inline void react(BoutState& b,unsigned victim,const HitReport& hit){
  auto& r=b.reaction[victim];
+ b.match.stage.match().interrupt(victim+1); // a stunned fighter can't finish its move
  if(hit.knocked_out||hit.damage>=b.rules.knockdown_damage)r={Reaction::Down,b.rules.down_steps};
  else if(r.kind!=Reaction::Down&&r.kind!=Reaction::Rising)r={Reaction::Hitstun,b.rules.hitstun_steps};
 }
@@ -115,7 +122,7 @@ inline bool step_bout(BoutState& b,std::array<input::GamepadState,2> pads,const 
  const auto state=b.match.stage.match().roster().round().state();
  if(state==RoundState::TeamOneWins){end_round(b,1,RoundEnd::KnockOut);return true;}
  if(state==RoundState::TeamTwoWins){end_round(b,2,RoundEnd::KnockOut);return true;}
- if(b.rules.round_seconds&&b.round_steps>=std::uint64_t(b.rules.round_seconds)*100){
+ if(b.rules.round_seconds&&b.round_steps>=b.round_limit()){
   const auto& roster=b.match.stage.match().roster();
   const unsigned h1=roster.active_health(1)?roster.active_health(1)->hp:0,h2=roster.active_health(2)?roster.active_health(2)->hp:0;
   if(h1==h2)end_round(b,0,RoundEnd::Draw);else end_round(b,h1>h2?1:2,RoundEnd::TimeOut);

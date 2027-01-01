@@ -40,6 +40,13 @@ add_executable(mtbstudiox_editor
  ../Core/audio_optional_codec_decoder.cpp
  prompt_interpreter.hpp build_stamp.hpp
  resources/editor.qrc)
+# Controllers for the fight view and --play-fight: the same opt-in SDL3
+# provider as the Windows app (-DMTB_ENABLE_SDL3=ON), on every platform.
+if(MTB_ENABLE_SDL3)
+ find_package(SDL3 CONFIG REQUIRED)
+ target_compile_definitions(mtbstudiox_editor PRIVATE MTB_ENABLE_SDL3)
+ target_link_libraries(mtbstudiox_editor PRIVATE SDL3::SDL3)
+endif()
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/MtbNoFpContract.cmake) # fighting replay hashes: no FMA contraction
 if(MTB_NO_FP_CONTRACT)
  target_compile_options(mtbstudiox_editor PRIVATE ${MTB_NO_FP_CONTRACT})

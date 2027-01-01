@@ -15,7 +15,7 @@ Modern combat is the default and stays selectable. Each feature records its owne
 | Rounds: timer, best of three, draws, rematch | `fighting_bout` + `Tests/fighting_bout_test`; self-test "fight test ok" | Round timer options 30/60/99/none; best of 1/3/5. |
 | Hit reactions, knockdowns, recovery | `Reaction` Hitstun/Down/Rising; fight view draws recoil, lying down and rising from the 2D sheet | No dedicated hit or knockdown frames in the Character Studio sheet (it reuses run-cycle cells and rotates the sprite). |
 | Menus, character and arena select, HUD, pause | FightView screens; `fight-*.png` | Three procedural arenas; the roster is the Character Studio fighter plus Explorer. |
-| Controller support and remapping | Keyboard remap in the Controls screen (saved); controller state per player, remappable bits saved | Real controllers need an SDL3 build (`MTB_ENABLE_SDL3`); no controller hardware was tested here. |
+| Controller support and remapping | Keyboard remap in the Controls screen (saved); controller state per player, remappable bits saved | Real controllers need `-DMTB_ENABLE_SDL3=ON` (now wired for the editor and standalone as well as AppShell). SDL3 isn't installed here, so that build, and controller hardware, are untested; until then only the keyboard works for a real player. |
 | Standalone game | `--play-fight` from an exported project; `--play-fight-check` passes on the export | AppShell (Windows) standalone still uses its own sprite atlas, not the Character Studio sheet. |
 | Fight view presentation | `fight-mid.png`, `fight-ko.png` | Title, start and options menus, and the move, effect, finisher, arena, mode and opponent editors are not started. |
 

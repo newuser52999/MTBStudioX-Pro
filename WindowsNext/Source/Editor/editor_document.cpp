@@ -474,8 +474,10 @@ bool EditorDocument::export_package(QString* out_folder){
  int fight_files=0;
  for(const char* sub:{"Assets/Player","Assets/Replays"}){
   const QDir from(root.absoluteFilePath(sub));
-  if(!from.exists())continue;
+  // Only real folders inside the project, regular files up to 64 MiB.
+  if(!from.exists()||QFileInfo(from.absolutePath()).isSymLink()||!from.canonicalPath().startsWith(root.canonicalPath()+"/"))continue;
   for(const auto& info:from.entryInfoList(QDir::Files|QDir::NoSymLinks)){
+   if(info.size()>64ll*1024*1024)continue;
    const QString to=target.absoluteFilePath(QString(sub)+"/"+info.fileName());
    QDir().mkpath(QFileInfo(to).absolutePath());
    if(QFile::copy(info.absoluteFilePath(),to))++fight_files;

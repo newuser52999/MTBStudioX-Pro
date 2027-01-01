@@ -31,8 +31,8 @@ public:
  // Saved with the project ("fight" in the editor state).
  QJsonObject settings()const;
  void apply_settings(const QJsonObject& o);
- void set_cpu(int level){cpuLevel_=std::clamp(level,-1,3);}
- int cpu()const{return cpuLevel_;}
+ void set_cpu(int level); // -1: player 2 is human; 0..3 CPU strength
+ int cpu()const{return versus_?-1:cpuLevel_;}
  void set_seed(std::uint64_t seed){seed_=seed;}
  // Opens the title screen and starts the real-time clock.
  void open();
@@ -44,7 +44,7 @@ public:
  bool advance();
  void set_pad(unsigned player,const input::GamepadState& pad); // host controller state
  input::GamepadState resolved(unsigned player)const;          // keyboard + controller after remapping
- int key_for(unsigned player,Action a)const{return keys_[player-1][a];}
+ int key_for(unsigned player,Action a)const{return player>=1&&player<=2&&a>=0&&a<ActionCount?keys_[player-1][a]:0;}
  bool finished()const{return screen_==Screen::Results;}
  unsigned winner()const{return bout_.bout_winner;}
  fighting::BoutState& bout(){return bout_;}
@@ -93,7 +93,7 @@ private:
  std::array<std::array<std::uint32_t,ActionCount>,2> padButtons_{};
  Screen screen_=Screen::Title;
  fighting::Replay source_;std::size_t playback_=0;bool playing_back_=false;QString caption_;
- bool overlay_=false;
+ bool overlay_=false,versus_=false;
 };
 // Standalone play (fight_standalone.cpp): --play-fight and --play-fight-check.
 int play_fight(const QString& project);

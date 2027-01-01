@@ -1110,6 +1110,11 @@ public:
   for(int i=0;i<5;++i)key(Qt::Key_Down);
   key(Qt::Key_Return);                       // Controls
   for(int i=0;i<4;++i)key(Qt::Key_Down);
+  key(Qt::Key_Return);key(Qt::Key_Escape);   // Escape cancels a remap, never binds (review)
+  if(fight_->key_for(1,FightView::Attack)!=Qt::Key_F||fight_->screen()!=FightView::Screen::Controls)return fail("Escape bound or left Controls during a remap");
+  key(Qt::Key_Return);key(Qt::Key_P);        // P is the pause key: refused
+  if(fight_->key_for(1,FightView::Attack)!=Qt::Key_F)return fail("pause key accepted as an action");
+  key(Qt::Key_Escape);
   key(Qt::Key_Return);key(Qt::Key_J);        // P1 attack -> J
   if(fight_->key_for(1,FightView::Attack)!=Qt::Key_J)return fail("remapping P1 attack");
   key(Qt::Key_Escape);
@@ -1124,8 +1129,13 @@ public:
   fighting::Replay loaded;fighting::BoutState vc;
   const auto bytes=read(out.absoluteFilePath(again.value("file").toString()));
   if(again!=recorded||!fighting::from_text(bytes.toStdString(),loaded)||fighting::verify_bout(loaded,vc)!=-1)return fail("replay after reopen");
-  if(fight_->arena_id()!="night"||fight_->bout().rules.round_seconds!=30||fight_->key_for(1,FightView::Attack)!=Qt::Key_J||(baked&&fight_->name(1)!="Kestrel"))
-   return fail("fight settings after reopen");
+  // Review: prove persistence with a fresh view fed only the reloaded state.
+  {
+   FightView fresh;fresh.set_roster(player::fight_roster(*doc_));
+   fresh.apply_settings(doc_->state().value("fight").toObject());
+   if(fresh.arena_id()!="night"||fresh.settings().value("seconds").toInt()!=30||fresh.key_for(1,FightView::Attack)!=Qt::Key_J||(baked&&fresh.name(1)!="Kestrel"))
+    return fail("fight settings after reopen");
+  }
   // Rematch path: Versus CPU -> same picks -> bout; J attacks, a controller walks and guards.
   key(Qt::Key_Return);key(Qt::Key_Return);key(Qt::Key_Return);
   if(fight_->screen()!=FightView::Screen::Bout)return fail("second bout");

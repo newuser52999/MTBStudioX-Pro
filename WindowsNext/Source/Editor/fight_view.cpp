@@ -9,6 +9,10 @@
 namespace mtb::editor {
 namespace buttons=fighting::preview_buttons;
 namespace {
+// Menu and pause keys can't be bound to actions (they would never reach play).
+bool reserved_key(int key){return key==Qt::Key_Escape||key==Qt::Key_P||key==Qt::Key_Return||key==Qt::Key_Enter||key==Qt::Key_Backspace;}
+bool real_key(int key){return key>0&&(key<0x7f||(key>=Qt::Key_Escape&&key<=Qt::Key_Direction_R));}
+bool single_bit(double v){if(!(v>=1&&v<=double(0x80000000u))||v!=std::floor(v))return false;const auto u=std::uint32_t(v);return (u&(u-1))==0;}
 const char* action_names[]={"left","right","up","down","attack","guard"};
 const int default_keys[2][FightView::ActionCount]={{Qt::Key_A,Qt::Key_D,Qt::Key_W,Qt::Key_S,Qt::Key_F,Qt::Key_G},
                                                    {Qt::Key_Left,Qt::Key_Right,Qt::Key_Up,Qt::Key_Down,Qt::Key_K,Qt::Key_L}};
@@ -16,7 +20,7 @@ const int default_keys[2][FightView::ActionCount]={{Qt::Key_A,Qt::Key_D,Qt::Key_
 const std::uint32_t default_pad[FightView::ActionCount]={0x4,0x8,0x1,0x2,0x1000,0x4000};
 QStringList option_lines(int seconds,int need,int cpu){
  return {QObject::tr("Versus CPU"),QObject::tr("Versus player 2"),
-  QObject::tr("CPU level: %1").arg(cpu<0?2:cpu),
+  QObject::tr("CPU level: %1").arg(cpu),
   QObject::tr("Round time: %1").arg(seconds?QString::number(seconds)+"s":QObject::tr("none")),
   QObject::tr("Rounds: best of %1").arg(2*need-1),QObject::tr("Controls")};
 }
@@ -71,8 +75,8 @@ void FightView::apply_settings(const QJsonObject& o){
  for(int p=0;p<2;++p){
   const auto k=controls.value(QString("p%1").arg(p+1)).toObject(),b=controls.value(QString("pad%1").arg(p+1)).toObject();
   for(int a=0;a<ActionCount;++a){
-   const int key=k.value(action_names[a]).toInt(0);if(key>0&&key<0x02000000)keys_[p][a]=key;
-   const double bit=b.value(action_names[a]).toDouble(0);if(bit>0&&bit<=double(0xffffffffu))padButtons_[p][a]=std::uint32_t(bit);
+   const int key=k.value(action_names[a]).toInt(0);if(real_key(key)&&!reserved_key(key))keys_[p][a]=key;
+   const double bit=b.value(action_names[a]).toDouble(0);if(single_bit(bit))padButtons_[p][a]=std::uint32_t(bit);
   }
  }
  update();
@@ -103,7 +107,7 @@ input::GamepadState FightView::resolved(unsigned player)const{
 
 void FightView::start_bout(){
  replay_=fighting::Replay{};
- replay_.bout=true;replay_.rules=rules_;replay_.seed=seed_;replay_.cpu[1]=cpuLevel_;
+ replay_.bout=true;replay_.rules=rules_;replay_.seed=seed_;replay_.cpu[1]=versus_?-1:cpuLevel_;
  replay_.fighter[0]=fighter_id(1).toStdString();replay_.fighter[1]=fighter_id(2).toStdString();replay_.arena=arena_id().toStdString();
  for(auto& f:replay_.fighter)if(!fighting::valid_replay_id(f))f="fighter";
  fighting::start_bout(bout_,config_,rules_);
@@ -114,7 +118,7 @@ void FightView::start_bout(){
 bool FightView::advance(){
  if(screen_!=Screen::Bout)return false;
  const fighting::CpuOpponent cpu{seed_,unsigned(std::max(cpuLevel_,0))};
- const auto p2=cpuLevel_>=0?cpu.pad(bout_.match,2):resolved(2);
+ const auto p2=versus_?resolved(2):cpu.pad(bout_.match,2);
  const bool ok=fighting::record_bout_step(bout_,replay_,{resolved(1),p2});
  if(bout_.phase==fighting::BoutPhase::Finished){
   screen_=Screen::Results;menu_=0;
@@ -162,11 +166,11 @@ void FightView::menu_key(int key){
   if(up)menu_=(menu_+items-1)%items;
   if(down)menu_=(menu_+1)%items;
   if(back){Q_EMIT stop_requested();return;}
-  if(menu_==2&&(left||right||enter))set_cpu((std::max(cpuLevel_,0)+(left?3:1))%4);
+  if(menu_==2&&(left||right||enter))set_cpu((cpuLevel_+(left?3:1))%4);
   if(menu_==3&&(left||right||enter)){const int opts[]={30,60,99,0};int i=0;while(i<4&&opts[i]!=int(rules_.round_seconds))++i;rules_.round_seconds=unsigned(opts[(i+(left?3:1))%4]);}
   if(menu_==4&&(left||right||enter)){rules_.rounds_to_win=rules_.rounds_to_win%3+1;rules_.max_rounds=2*rules_.rounds_to_win+1;}
   if(enter&&menu_<=1){
-   if(menu_==1)cpuLevel_=-1;else if(cpuLevel_<0)cpuLevel_=2;
+   versus_=menu_==1;
    screen_=Screen::Select;selecting_=0;
    const int n=int(roster_.size());
    if(n>1&&pick_[1]==pick_[0])pick_[1]=(pick_[0]+1)%n; // show the real opponent from the start
@@ -176,7 +180,14 @@ void FightView::menu_key(int key){
   break;}
  case Screen::Controls:{
   const int items=2*ActionCount+1;
-  if(remapping_>=0){keys_[remapping_/ActionCount][remapping_%ActionCount]=key;remapping_=-1;Q_EMIT settings_changed();break;}
+  if(remapping_>=0){
+   if(key==Qt::Key_Escape||key==Qt::Key_Backspace){remapping_=-1;break;}          // cancel
+   if(reserved_key(key)||!real_key(key)){Q_EMIT status_changed(tr("That key is used by the menus; choose another."));break;}
+   auto& slot=keys_[std::size_t(remapping_/ActionCount)][std::size_t(remapping_%ActionCount)];
+   // A key already bound elsewhere swaps with this action, so none is lost.
+   for(auto& pl:keys_)for(auto& k:pl)if(k==key&&&k!=&slot)k=slot;
+   slot=key;remapping_=-1;Q_EMIT settings_changed();break;
+  }
   if(up)menu_=(menu_+items-1)%items;
   if(down)menu_=(menu_+1)%items;
   if(back||(enter&&menu_==items-1)){screen_=Screen::Title;menu_=5;break;}
@@ -187,7 +198,7 @@ void FightView::menu_key(int key){
   if(left)pick_[std::size_t(selecting_)]=(pick_[std::size_t(selecting_)]+n-1)%n;
   if(right)pick_[std::size_t(selecting_)]=(pick_[std::size_t(selecting_)]+1)%n;
   if(back){screen_=Screen::Title;break;}
-  if(enter){if(selecting_==0&&cpuLevel_<0)selecting_=1;else{if(cpuLevel_>=0&&n>1&&pick_[1]==pick_[0])pick_[1]=(pick_[0]+1)%n;screen_=Screen::Arena;}Q_EMIT settings_changed();}
+  if(enter){if(selecting_==0&&versus_)selecting_=1;else{if(!versus_&&n>1&&pick_[1]==pick_[0])pick_[1]=(pick_[0]+1)%n;screen_=Screen::Arena;}Q_EMIT settings_changed();}
   break;}
  case Screen::Arena:{
   const int n=int(arenas().size());
@@ -204,6 +215,7 @@ void FightView::menu_key(int key){
   break;}
  case Screen::Results:{
   if(up||down)menu_=1-menu_;
+  if(back){screen_=Screen::Title;menu_=0;break;}
   if(enter){if(menu_==0)start_bout();else{screen_=Screen::Title;menu_=0;}}
   break;}
  case Screen::Bout:break;
@@ -219,7 +231,7 @@ void FightView::keyPressEvent(QKeyEvent* e){
  menu_key(e->key());update();
 }
 void FightView::keyReleaseEvent(QKeyEvent* e){if(!e->isAutoRepeat())held_.erase(e->key());}
-void FightView::focusOutEvent(QFocusEvent*){held_.clear();}
+void FightView::focusOutEvent(QFocusEvent*){held_.clear();if(screen_==Screen::Bout&&running()){screen_=Screen::Paused;menu_=0;update();}} // a lost window pauses
 
 void FightView::draw_arena(QPainter& p){
  const auto& a=arenas()[std::size_t(arena_)];
@@ -276,7 +288,7 @@ void FightView::draw_hud(QPainter& p){
   p.setBrush(frac>.3?QColor(230,200,60):QColor(220,70,50));
   p.drawRect(i?QRectF(bar.right()-bar.width()*frac,bar.top(),bar.width()*frac,bar.height()):QRectF(bar.left(),bar.top(),bar.width()*frac,bar.height()));
   p.setPen(Qt::white);
-  p.drawText(QPointF(bar.left(),bar.bottom()+16),name(i+1)+(i&&cpuLevel_>=0?tr(" (CPU %1)").arg(cpuLevel_):QString()));
+  p.drawText(QPointF(bar.left(),bar.bottom()+16),name(i+1)+(i&&!versus_?tr(" (CPU %1)").arg(cpuLevel_):QString()));
   // Round wins as pips under the bar.
   for(unsigned w=0;w<bout_.rules.rounds_to_win;++w){
    const double x=i?bar.right()-10-w*14:bar.left()+w*14;
@@ -319,7 +331,7 @@ void FightView::paintEvent(QPaintEvent*){
   items<<tr("Back");
   draw_menu(p,tr("Controls"),items,menu_,tr("Enter then press a key to remap. Controllers: d-pad/stick move, A attack, X guard."));break;}
  case Screen::Select:{
-  QStringList items{tr("P1: ◀ %1 ▶").arg(name(1)),cpuLevel_>=0?tr("CPU: %1").arg(name(2)):tr("P2: ◀ %1 ▶").arg(name(2))};
+  QStringList items{tr("P1: ◀ %1 ▶").arg(name(1)),!versus_?tr("CPU: %1").arg(name(2)):tr("P2: ◀ %1 ▶").arg(name(2))};
   draw_menu(p,tr("Choose fighters"),items,selecting_,tr("Left/Right change, Enter confirm, Esc back"));
   for(unsigned i=0;i<2;++i)p.drawImage(QRectF(width()*(i?.62:.18),height()*.5,height()*.4,height()*.4),roster_[std::size_t(pick_[i])].sheet,QRectF(0,0,256,256));
   break;}
@@ -329,4 +341,7 @@ void FightView::paintEvent(QPaintEvent*){
  case Screen::Bout:break;
  }
 }
+}
+namespace mtb::editor {
+void FightView::set_cpu(int level){if(level<0){versus_=true;return;}cpuLevel_=std::clamp(level,0,3);versus_=false;}
 }

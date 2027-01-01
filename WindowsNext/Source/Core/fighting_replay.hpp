@@ -20,6 +20,7 @@
 namespace mtb::fighting {
 inline constexpr unsigned replay_version=3;
 
+inline constexpr std::size_t max_replay_steps=1u<<20; // ~3 hours at 100 steps a second
 struct ReplayStep { std::array<input::GamepadState,2> pads{}; std::uint64_t hash=0; };
 struct Replay {
  MatchConfig config;
@@ -49,7 +50,7 @@ inline bool record_step(MatchState& m,Replay& r,const std::array<input::GamepadS
 // Records one bout step (version 3 replays).
 inline bool record_bout_step(BoutState& b,Replay& r,const std::array<input::GamepadState,2>& pads){
  for(const auto& p:pads)if(!std::isfinite(p.lx)||std::abs(p.lx)>1)return false;
- if(!r.bout||!step_bout(b,pads,r.config))return false;
+ if(!r.bout||r.steps.size()>=max_replay_steps||!step_bout(b,pads,r.config))return false; // stays readable
  r.steps.push_back({pads,bout_hash(b)});
  return true;
 }
@@ -132,7 +133,6 @@ inline std::vector<std::string> split(std::string line){
 }
 }
 
-inline constexpr std::size_t max_replay_steps=1u<<20; // ~3 hours at 100 steps a second
 
 inline std::string to_text(const Replay& r){
  using namespace replay_detail;

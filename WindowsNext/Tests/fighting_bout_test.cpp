@@ -66,5 +66,28 @@ int main(){
    s.replace(at,std::string(from).size(),to);Replay no;assert(!from_text(s,no));
   }
  }
+ // Review corrections (each reproduced before its fix).
+ {
+  // 4: a landed hit interrupts the victim's move (a stunned fighter can't hit back).
+  BoutRules r;r.intro_steps=0;BoutState b;assert(start_bout(b,c,r));
+  while(b.match.positions[1].x-b.match.positions[0].x>70)step_bout(b,{pad(1,0),idle},c);
+  const std::uint32_t atk=std::uint32_t(preview_buttons::attack);
+  step_bout(b,{idle,pad(0,atk)},c);step_bout(b,{idle,idle},c);step_bout(b,{idle,idle},c);
+  step_bout(b,{pad(0,atk),idle},c);
+  const unsigned hp1=b.match.stage.match().roster().active_health(1)->hp;
+  for(int i=0;i<30;++i)step_bout(b,{idle,idle},c);
+  const unsigned hp2=b.match.stage.match().roster().active_health(2)->hp;
+  assert(hp1<1000&&hp2==1000); // P2 hit first; P1's later jab was interrupted
+  // 7: intro_steps=0 starts every round fighting on the first step.
+  BoutState z;assert(start_bout(z,c,r));step_bout(z,{pad(1,0),idle},c);assert(z.match.positions[0].x>100);
+  // 6: the timer counts simulated seconds, whatever dt is.
+  MatchConfig slow=c;slow.dt=0.02;BoutRules t;t.round_seconds=1;t.intro_steps=0;BoutState d;assert(start_bout(d,slow,t));
+  unsigned n=0;while(d.phase==BoutPhase::Fighting){step_bout(d,{idle,idle},slow);++n;}
+  assert(n==50);
+  // 5: recording stops at the replay cap, so every recording can be read back.
+  BoutRules none;none.round_seconds=0;none.intro_steps=0;Replay big;big.bout=true;big.rules=none;BoutState e;assert(start_bout(e,big.config,none));
+  std::size_t k=0;while(record_bout_step(e,big,{idle,idle}))++k;
+  assert(big.steps.size()==max_replay_steps);Replay back;assert(from_text(to_text(big),back));
+ }
  std::puts("fighting_bout ok");
 }

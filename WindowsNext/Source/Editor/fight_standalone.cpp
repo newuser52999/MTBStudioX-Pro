@@ -53,7 +53,8 @@ int play_fight_check(const QString& project,const QString& folder){
  QTextStream log(&reportFile);
  int failures=0;auto check=[&](bool ok,const QString& what){log<<(ok?"PASS ":"FAIL ")<<what<<Qt::endl;failures+=!ok;return ok;};
  EditorDocument doc;FightView view;QString why;
- if(!check(load(doc,view,project,why),"open project "+project+" "+why))return 2;
+ const bool opened=load(doc,view,project,why); // before the message that reports `why`
+ if(!check(opened,"open project "+project+" "+why))return 2;
  view.resize(960,540);view.open();view.stop();
  auto key=[&](int k){for(bool d:{true,false}){QKeyEvent e(d?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(&view,&e);}};
  auto hold=[&](int k,bool d){QKeyEvent e(d?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(&view,&e);};
@@ -100,7 +101,8 @@ int fight_movie_check(const QString& project,const QString& folder){
  EditorDocument doc;QString why;
  {
   FightView view;
-  if(!check(load(doc,view,project,why),"open "+project+" "+why))return 2;
+  const bool opened=load(doc,view,project,why);
+  if(!check(opened,"open "+project+" "+why))return 2;
   view.resize(640,360);view.open();view.stop();
   auto key=[&](int k){for(bool d:{true,false}){QKeyEvent e(d?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(&view,&e);}};
   auto hold=[&](int k,bool d){QKeyEvent e(d?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(&view,&e);};
