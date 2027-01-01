@@ -44,7 +44,7 @@ Plan plan(const fighting::Replay& r,const FightMovieSettings& s,std::size_t& koS
  std::size_t start=0,end=0;
  if(focus){
   const std::size_t span=std::size_t(s.slow_seconds*double(sps));
-  start=focus>span?focus-span:0;
+  start=std::max(focus>span?focus-span:0,lastRoundStart); // never reach into the previous round
   // Half a second past the finishing moment (at slow speed) so it is seen
   // and heard: a beep at the very last instant would be cut off.
   end=std::min(total,focus+std::size_t(0.5*double(sps)*s.slow));
@@ -95,7 +95,16 @@ QString FightMovieReport::summary()const{
 QString export_fight_movie(FightView& view,const fighting::Replay& replay,const QString& output,
                            const FightMovieSettings& s,FightMovieReport& rep){
  rep={};
- if(s.num<=0||s.den<=0||!(s.slow>0&&s.slow<=1)||!(s.slow_seconds>0&&s.slow_seconds<=60)||s.size.width()%2||s.size.height()%2)return QObject::tr("Invalid movie settings.");
+ if(s.num<=0||s.den<=0||!(s.slow>=0.05&&s.slow<=1)||!(s.slow_seconds>0&&s.slow_seconds<=60)||s.size.width()%2||s.size.height()%2)return QObject::tr("Invalid movie settings.");
+ {
+  // Only a replay that replays exactly is filmed (review: it could render a
+  // different fight and still report "verified").
+  fighting::BoutState check;
+  const long v=fighting::verify_bout(replay,check);
+  if(v!=-1)return v==-2?QObject::tr("The replay's rules are not valid."):QObject::tr("The replay no longer matches this version of the game (step %1); it can't be filmed.").arg(v);
+  for(const auto& id:replay.fighter){bool found=false;for(const auto& f:view.roster())found|=f.id.toStdString()==id;
+   if(!found)return QObject::tr("The replay's fighter \"%1\" is not in this project.").arg(QString::fromStdString(id));}
+ }
  std::size_t ko=0;std::vector<std::size_t> hits;
  const auto p=plan(replay,s,ko,hits);
  if(p.step.empty())return QObject::tr("The replay is empty.");
@@ -181,8 +190,9 @@ QString export_fight_movie(FightView& view,const fighting::Replay& replay,const 
   for(qsizetype i=0;i<n;++i){if(std::abs(x[i])>8000){if(quiet>=2400)onsets.push_back(double(i)/48000);quiet=0;}else ++quiet;}
   double worst=0;
   std::vector<double> expected=p.hit_times;std::sort(expected.begin(),expected.end());
-  std::vector<double> merged;double lastStart=-1;
-  for(double t:expected){if(lastStart<0||t-lastStart>=0.08)merged.push_back(t);lastStart=t;}
+  // Same rule as the detector, on the same integer sample positions.
+  std::vector<double> merged;long long lastStart=-1;
+  for(double t:expected){const long long at=std::llround(t*48000);if(lastStart<0||at-lastStart>=2400+1440-7)merged.push_back(t);lastStart=at;}
   bool ok=onsets.size()==merged.size(); // no hits: silence expected and found
   for(std::size_t i=0;ok&&i<merged.size();++i)worst=std::max(worst,std::abs(onsets[i]-merged[i])*1000);
   rep.max_audio_offset_ms=worst;

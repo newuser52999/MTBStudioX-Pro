@@ -741,7 +741,9 @@ public:
  }
  QString export_replay_movie(){
   const auto file=doc_->state().value("lastReplay").toObject().value("file").toString();
-  if(file.isEmpty()||!file.startsWith("Assets/Replays/")||file.contains(".."))return tr("Play a bout in the fight test first.");
+  if(file.isEmpty())return tr("Play a bout in the fight test first.");
+  if(!file.startsWith("Assets/Replays/")||file.contains("..")||QFileInfo(QDir(doc_->folder()).absoluteFilePath(file)).isSymLink())
+   return tr("The last replay is not a file in this project's Assets/Replays folder.");
   QFile in(QDir(doc_->folder()).absoluteFilePath(file));
   fighting::Replay replay;
   if(!in.open(QIODevice::ReadOnly)||in.size()>64ll*1024*1024||!fighting::from_text(in.readAll().toStdString(),replay)||!replay.bout)
@@ -749,11 +751,17 @@ public:
   FightView view;view.set_roster(player::fight_roster(*doc_));
   FightMovieSettings settings;const auto rate=movie_rate_->currentData().toPoint();settings.num=rate.x();settings.den=rate.y();
   QDir root(doc_->folder());root.mkpath("Assets/Movies");
-  const auto out=root.absoluteFilePath(QStringLiteral("Assets/Movies/%1-%2.mp4").arg(QFileInfo(file).completeBaseName()).arg(movie_rate_->currentText().remove(' ').replace('.','_')));
+  // A fresh name each time (never overwrite; a second export doesn't fail).
+  const auto base=QStringLiteral("Assets/Movies/%1-%2").arg(QFileInfo(file).completeBaseName()).arg(movie_rate_->currentText().remove(' ').replace('.','_'));
+  QString out=root.absoluteFilePath(base+".mp4");
+  for(int n=2;QFileInfo::exists(out);++n)out=root.absoluteFilePath(QStringLiteral("%1-%2.mp4").arg(base).arg(n));
   FightMovieReport report;
   const auto error=export_fight_movie(view,replay,out,settings,report);
-  if(!error.isEmpty())return error;
-  if(!report.every_frame_decoded||!report.timestamps_exact||!report.audio_in_sync)return tr("Replay movie failed verification: %1").arg(report.summary());
+  if(!error.isEmpty()){QFile::remove(out);return error;}
+  if(!report.every_frame_decoded||!report.timestamps_exact||!report.audio_in_sync){
+   QFile::remove(out); // a failed movie is not kept
+   return tr("Replay movie failed verification: %1").arg(report.summary());
+  }
   const auto imported=cinema::import_movie(*doc_,out);
   return imported.isEmpty()?QString():imported;
  }
@@ -1145,6 +1153,8 @@ public:
    const auto error=export_replay_movie();
    int after=0;for(const auto& a:doc_->session().assets().records())after+=QString::fromStdString(a.relative_source).startsWith("Assets/Cinema/");
    if(!error.isEmpty()||after!=takes+1)return fail("Export replay movie: "+error);
+   const auto again=export_replay_movie(); // review: a second press must not fail
+   if(!again.isEmpty())return fail("second Export replay movie: "+again);
    log+=QStringLiteral("Stage: replay movie button ok - 23.976 fps, verified, Movie Studio take added, %1 ms\n").arg(t.elapsed());
   }
   // Clashing keys in saved settings are resolved (review): P1 attack on K clashes with P2 attack.

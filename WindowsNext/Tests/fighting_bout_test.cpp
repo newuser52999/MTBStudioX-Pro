@@ -98,5 +98,13 @@ int main(){
   unsigned i=0;while(b.reaction[1].kind==Reaction::None&&i++<40)step_bout(b,{idle,guard},c);
   assert(b.reaction[1].kind==Reaction::Blockstun&&b.reaction[1].left<r.hitstun_steps);
  }
+ // Third review: bout 1 replays (before block stun and hashed rules) no longer
+ // replay the same fight, so they are refused instead of half-verifying.
+ {
+  Replay r;r.bout=true;BoutState b;assert(start_bout(b,r.config,r.rules));
+  const CpuOpponent x{5,3},y{6,2};for(int i=0;i<300&&record_bout_step(b,r,{x.pad(b.match,1),y.pad(b.match,2)});++i){}
+  auto text=to_text(r);const auto at=text.find(" bout=");assert(at!=std::string::npos);
+  text.replace(at,8," bout=1 ");Replay old;assert(!from_text(text,old));
+ }
  std::puts("fighting_bout ok");
 }

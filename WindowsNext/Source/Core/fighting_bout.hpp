@@ -1,5 +1,5 @@
 #pragma once
-// Bout: rounds on top of fighting_match_step. Interface version: fighting_bout 1.
+// Bout: rounds on top of fighting_match_step. Interface version: fighting_bout 2.
 // Round timer, best-of-N, draws on time (equal health), round intro and
 // outro, and hit reactions: hitstun on a landed hit, knockdown on a heavy or
 // finishing hit, then a rising (recovery) phase. A fighter in a reaction
@@ -10,7 +10,9 @@
 #include <cmath>
 
 namespace mtb::fighting {
-inline constexpr unsigned bout_version=1;
+// 2: guarded hits give block stun and the hash covers the rules. Bout 1
+// replays don't replay the same fight and are refused.
+inline constexpr unsigned bout_version=2;
 
 struct BoutRules {
  unsigned round_seconds=60;      // 0 = no timer
