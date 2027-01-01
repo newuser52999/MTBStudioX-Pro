@@ -5,6 +5,7 @@
 // vertex-colour-only export byte for byte.
 #include "character_style.hpp"
 #include <QBuffer>
+#include <QCryptographicHash>
 #include <QImage>
 #include <QJsonObject>
 #include <QPainter>
@@ -61,5 +62,16 @@ inline QByteArray outfit_png(const character::CharacterModel& m,const QJsonObjec
  buffer.open(QIODevice::WriteOnly);
  if(!outfit_texture(m,o,garment).save(&buffer,"PNG"))return {};
  return bytes;
+}
+
+// Identity of the outfit's texture inputs: "plain" without a pattern,
+// otherwise a hash of both generated images. Stored in each patterned
+// Studio GLB; a take is stale when its stamp differs from the current one.
+inline QString outfit_signature(const character::CharacterModel& m,const QJsonObject& o){
+ const auto pattern=outfit_pattern(o);
+ if(pattern=="none")return QStringLiteral("plain");
+ QCryptographicHash h(QCryptographicHash::Sha256);
+ h.addData(pattern.toUtf8());h.addData(outfit_png(m,o,1));h.addData(outfit_png(m,o,2));
+ return QString::fromLatin1(h.result().toHex().left(16));
 }
 }

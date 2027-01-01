@@ -16,6 +16,7 @@
 #include <QFile>
 #include <QTextStream>
 #include <QUndoStack>
+#include <algorithm>
 
 namespace mtb::editor::cinema {
 int creator_test(const QString& output){
@@ -126,6 +127,57 @@ int creator_test(const QString& output){
   check(plain.build(r)&&plain.glb()==g,"fallback is byte-identical to plain export");
  }
 
+ // Review corrections (each reproduced before its fix):
+ // (a) matching dyes must not texture skin, trim or shoes.
+ {
+  auto tagged=[&](QJsonObject o){
+   auto r=Recipe::from(doc.character(),{{"palette","studio"}});
+   r.appearance=o;r.shots="wide:2";
+   Scene sc;if(!sc.build(r))return -1;
+   int n=0;for(auto t:sc.outfit)n+=t!=0;return n;
+  };
+  auto o=appearance();
+  const int distinct=tagged(o);
+  auto same=o;same["top"]=style::color(doc.character(),o,style::skin).name();
+  same["trim"]=same["top"];same["shoe"]=o.value("bottom");
+  check(distinct>0&&tagged(same)==distinct,"outfit tagging independent of matching skin/trim/shoe dyes");
+ }
+ // (b) a fresh plain take after outfit edits is current, and suit takes are ignored.
+ {
+  quint64 plain=0,suit=0;
+  check(combo("OutfitPattern","none"),"outfit texture back to plain");
+  take("wide:2",plain);
+  auto s2=takes_needing_render(doc);
+  check(plain&&std::find(s2.begin(),s2.end(),plain)==s2.end(),"fresh plain take is not stale");
+  auto r=Recipe::from(doc.character(),{{"palette","ember"},{"shots","wide:2"}});
+  Scene sc;
+  check(sc.build(r)&&insert_take(doc,sc.recipe,sc.glb(),{},&suit).isEmpty(),"suit take stored");
+  s2=takes_needing_render(doc);
+  check(std::find(s2.begin(),s2.end(),suit)==s2.end(),"suit take not judged by outfit");
+  doc.undo_stack()->undo();doc.undo_stack()->undo();doc.undo_stack()->undo();
+  check(outfit_pattern(appearance())=="check"&&doc.snapshot()==withTwo,"undo back to revision 2 state");
+ }
+ // (c) a dye change that alters the texture marks takes stale.
+ {
+  const auto keep=doc.snapshot();
+  doc.apply("Top dye",[&]{auto o=appearance();o["top"]="#1F5E8E";doc.state()["appearance"]=o;return true;});
+  auto s2=takes_needing_render(doc);
+  check(std::find(s2.begin(),s2.end(),second)!=s2.end(),"dye change marks textured take stale");
+  doc.undo_stack()->undo();
+  check(doc.snapshot()==keep,"dye change undone");
+ }
+ // (d) a corrupt take file is unreadable, not stale.
+ {
+  const auto* r2=doc.session().assets().find(second);
+  const auto p2=r2?doc.absolute_asset_path(*r2):QString();
+  const auto keep=read(p2);
+  { QFile f(p2);f.open(QIODevice::WriteOnly|QIODevice::Truncate);f.write("garbage"); }
+  std::vector<quint64> bad;
+  auto s2=takes_needing_render(doc,&bad);
+  check(std::find(bad.begin(),bad.end(),second)!=bad.end()&&std::find(s2.begin(),s2.end(),second)==s2.end(),
+        "corrupt take reported unreadable");
+  { QFile f(p2);f.open(QIODevice::WriteOnly|QIODevice::Truncate);f.write(keep); }
+ }
  if(!check(doc.save(),"save"))return 5;
  const auto saved=doc.snapshot();
  const auto file=doc.path();

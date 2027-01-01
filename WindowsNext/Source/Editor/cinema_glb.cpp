@@ -309,6 +309,12 @@ QByteArray Scene::glb()const{
   {"skins",List{skin}},{"meshes",List{Obj{{"primitives",primitives}}}},
   {"materials",materials},{"animations",List{animation}},
   {"scene",0},{"scenes",List{Obj{{"nodes",List{0,int(joints.size())}}}}}};
+ if(!outfit.empty()){
+  auto asset=doc["asset"].toObject();
+  asset["extras"]=Obj{{"mtbOutfit",outfit_signature(recipe.model,recipe.appearance)},
+                      {"mtbOutfitRevision",recipe.appearance.value("outfitRevision").toInt()}};
+  doc["asset"]=asset;
+ }
  if(!images.isEmpty()){
   doc["images"]=images;doc["textures"]=textures;
   if(portraitTextures){
