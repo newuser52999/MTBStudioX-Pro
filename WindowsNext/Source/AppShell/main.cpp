@@ -15,6 +15,7 @@
 #include "../Core/fighting_stage_runtime.hpp"
 #include "../Core/fighting_knockback.hpp"
 #include "../Core/fighting_preview_moves.hpp"
+#include "../Core/fighting_match_step.hpp"
 #include "character_window.hpp"
 #include "theme.hpp"
 #include "panel_sections.hpp"
@@ -3573,28 +3574,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    previous_primary=actions.primary;previous_jump=actions.jump;previous_interact=actions.interact;
   }
  if(fighting_preview_active&&fighting_preview.match().roster().round().state()==mtb::fighting::RoundState::Fighting){
- mtb::fighting::HitboxWorld world;
  std::array<mtb::input::GamepadState,2> pads{{selected_inputs[0],selected_inputs[1]}};
  const auto now=std::chrono::steady_clock::now();
  fighting_accumulator+=std::clamp(std::chrono::duration<double>(now-fighting_clock).count(),0.0,0.08);fighting_clock=now;
  for(unsigned steps=0;steps<8&&fighting_accumulator>=0.01&&fighting_preview.match().roster().round().state()==mtb::fighting::RoundState::Fighting;++steps){
  fighting_accumulator-=0.01;
- mtb::fighting::move_fighters(fighting_positions,pads,640,180,0.01);
- // Knockback slides on top of walking; a refused step starts it over from here.
- if(!fighting_knockback.ready()||!fighting_knockback.step(fighting_positions,0.01))fighting_knockback.reset(fighting_positions,640);
- fighting_preview.step(0.01,fighting_positions[0],fighting_positions[1]);
- if(mtb::fighting::build_fighter_hitboxes(fighting_positions,60,world)){
- auto centre=[](unsigned i){return fighting_positions[i].x+fighting_positions[i].width*.5;};
- ++fighting_preview_frame;
- fighting_facing.update(fighting_positions);
- const std::array<mtb::input::GamepadState,2> relative{{mtb::fighting::facing_relative(pads[0],fighting_facing.faces_left(1)),mtb::fighting::facing_relative(pads[1],fighting_facing.faces_left(2))}};
- // The match says which attack landed; a finishing blow slides too, although
- // the next fighter of the team comes in at full health.
- fighting_preview.match().tick(1,fighting_preview_frame,relative[0],world,1,4,100);
- if(fighting_preview.match().last_hit(1).landed)fighting_knockback.hit(2,centre(0));
- fighting_preview.match().tick(2,fighting_preview_frame,relative[1],world,3,2,100);
- if(fighting_preview.match().last_hit(2).landed)fighting_knockback.hit(1,centre(1));
- }
+ // The same fixed step as the editor's fight view and the replay tests
+ // (Core/fighting_match_step.hpp; defaults are this preview's 640/180/0.01/60/100).
+ mtb::fighting::step_match_parts(fighting_preview,fighting_positions,fighting_knockback,fighting_facing,fighting_preview_frame,pads,mtb::fighting::MatchConfig{});
  }
  auto h1=fighting_preview.match().roster().active_health(1),h2=fighting_preview.match().roster().active_health(2);wchar_t msg[128]{};swprintf_s(msg,L"P1 F%u HP %u / P2 F%u HP %u",h1?fighting_preview.match().roster().round().active(1)+1:0,h1?h1->hp:0,h2?fighting_preview.match().roster().round().active(2)+1:0,h2?h2->hp:0);if(fighting_preview.finishers().active(1))wcscat_s(msg,L" - FINISHER");SetDlgItemTextW(w,143,msg);for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
  }

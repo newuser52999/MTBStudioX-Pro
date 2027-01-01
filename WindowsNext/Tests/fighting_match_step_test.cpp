@@ -1,0 +1,75 @@
+// Shared fixed-step match (fighting_match_step.hpp) and input replays
+// (fighting_replay.hpp). The fixture was recorded by the Linux editor's fight
+// view; on every host replaying it must reproduce each per-step state hash.
+#include "../Source/Core/fighting_replay.hpp"
+#include <cassert>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+using namespace mtb::fighting;
+using mtb::input::GamepadState;
+
+static std::string fixture(){
+ // Next to this source (CMake passes an absolute __FILE__), else from the
+ // repository root or the Tests folder.
+ std::string dir=__FILE__;dir=dir.substr(0,dir.find_last_of("/\\")+1);
+ for(const std::string base:{dir,std::string("Tests/"),std::string("WindowsNext/Tests/"),std::string()}){
+  std::ifstream in(base+"fixtures/fighting/round-v1.mtbreplay",std::ios::binary);
+  if(!in)continue;
+  std::ostringstream s;s<<in.rdbuf();return s.str();
+ }
+ return {};
+}
+static GamepadState pad(double lx,std::uint32_t buttons){GamepadState p;p.connected=true;p.lx=lx;p.buttons=buttons;return p;}
+
+int main(){
+ // 1. The recorded round replays exactly, twice, from the text form.
+ Replay r;
+ const auto text=fixture();
+ assert(!text.empty()&&from_text(text,r));
+ assert(r.steps.size()==717&&r.cpu[1]==2);
+ MatchState a,b;std::vector<std::uint64_t> ha,hb;
+ const long ra=verify_replay(r,a,&ha),rb=verify_replay(r,b,&hb);
+ if(ra!=-1)std::fprintf(stderr,"fixture diverged at step %ld (expected %016llx, got %016llx)\n",ra,
+   (unsigned long long)r.steps[std::size_t(ra)].hash,(unsigned long long)(ha.empty()?0:ha.back()));
+ assert(ra==-1&&rb==-1&&ha==hb);
+ assert(a.stage.match().roster().round().state()==RoundState::TeamTwoWins);
+ assert(to_text(r)==text);                       // round-trips byte for byte
+
+ // 2. A changed input is found at the step it changed.
+ auto t=r;t.steps[10].pads[0].lx=0;MatchState c;assert(verify_replay(t,c)==10);
+
+ // 3. Strict parsing.
+ Replay bad;
+ assert(!from_text("",bad)&&!from_text("mtb-fight-replay 2 step=1",bad));
+ assert(!from_text(text+"0x1p+0 zz\n",bad));
+ auto future=text;future.replace(future.find("step=1"),6,"step=9");assert(!from_text(future,bad));
+
+ // 4. Guard quarters a landed jab (100 -> 25).
+ auto trial=[](bool guard){
+  MatchConfig cfg;MatchState m;assert(reset_match(m,cfg));
+  for(int i=0;i<200&&m.positions[1].x-m.positions[0].x>70;++i)step_match(m,{pad(1,0),pad(0,0)},cfg);
+  const auto block=pad(0,guard?std::uint32_t(preview_buttons::guard):0u);
+  step_match(m,{pad(0,std::uint32_t(preview_buttons::attack)),block},cfg);
+  for(int i=0;i<40;++i)step_match(m,{pad(0,0),block},cfg);
+  return 1000-int(m.stage.match().roster().active_health(2)->hp);
+ };
+ assert(trial(false)==100&&trial(true)==25);
+
+ // 5. CPU opponent: deterministic, level 0 idles, a CPU-vs-CPU round ends.
+ {
+  MatchConfig cfg;MatchState m1,m2;reset_match(m1,cfg);reset_match(m2,cfg);
+  const CpuOpponent x{7,3},y{11,1};
+  unsigned n=0;
+  while(step_match(m1,{x.pad(m1,1),y.pad(m1,2)},cfg)&&n<20000){step_match(m2,{x.pad(m2,1),y.pad(m2,2)},cfg);assert(match_hash(m1)==match_hash(m2));++n;}
+  assert(!fighting(m1)&&n<20000);
+  MatchState idle;reset_match(idle,cfg);const CpuOpponent off{1,0};
+  const auto g=off.pad(idle,2);assert(g.lx==0&&g.buttons==0);
+ }
+
+ // 6. The round is over: no more steps, rematch restarts at full health.
+ assert(!step_match(a,{pad(0,0),pad(0,0)},r.config));
+ assert(reset_match(a,r.config)&&fighting(a)&&a.stage.match().roster().active_health(1)->hp==1000);
+ std::puts("fighting_match_step ok");
+}

@@ -1,0 +1,23 @@
+# Fighting interfaces (versioned)
+
+Claude owns host wiring and save I/O; ChatGPT owns advanced rule logic. Reuse these interfaces, and add fields only with a version bump.
+
+| Interface | Version | Where | Status |
+|---|---|---|---|
+| Tick input | `fighting_match_step` 1 | `Source/Core/fighting_match_step.hpp` | Live. Each step takes two `input::GamepadState`: `lx` walks (screen +1 = right). Buttons are screen-relative `preview_buttons` (up 0x1, down 0x2, back/left 0x4, forward/right 0x8, attack 0x1000, guard 0x4000). |
+| Fixed step | `fighting_match_step` 1 | `step_match` / `step_match_parts` | Live. 10 ms steps. AppShell (`main.cpp`) and the editor fight view both call it. |
+| Match config | `fighting_match_step` 1 | `MatchConfig` | Live: arena 640, walk 180, dt 0.01, reach 60, damage 100, hp 1000, team Solo/Trio/Six. |
+| State hash | `fighting_match_step` 1 | `match_hash` | Live. FNV-1a over frame, steps, positions, round state, active slot, hp, guard, attacking and knockback speed. |
+| CPU opponent | `fighting_match_step` 1 | `CpuOpponent{seed, level 0-3}` | Live, deterministic. |
+| Guard | — | `MatchRuntime::set_blocking` | Live. Uses `Health::blocking` (damage / 4). |
+| Replay snapshot | `fighting_replay` 1 | `Source/Core/fighting_replay.hpp` | Live. Text form: a header with config, seed, CPU levels and versions, then one line per step with both pads and the state hash. |
+| Replay save I/O | editor | `Assets/Replays/round-<sha12>.mtbreplay`; project state `lastReplay` {file, sha256, steps, final, winner, format, step} | Live in the editor. Files are never overwritten. |
+| Fighter ID | editor | project state `stagePlayer` {source, name, signature, inputs, revision, sheet, sha256} | Live for Character Studio fighter 1. Fighter 2 is the built-in Explorer. |
+| Move data | — | `Move{id, startup/active/recovery…, damage}` via `MatchRuntime::add_move`, commands via `add_command` | Preview jab and special only. An editable move-data file format is pending (Claude: editor and save I/O). |
+| Stage seed | editor | the Stage Studio generator seed; fight seed = generator seed + 1 | Live, recorded in the replay header. |
+| Combat events | — | `MatchRuntime::last_hit(team)` → `HitReport{landed, knocked_out, damage}` | Live per step. No event log format yet (pending; ChatGPT's rules will extend it). |
+| Saved progression | — | none | Pending (Conquest, unlocks: ChatGPT). Use fixtures only in tests until the modules arrive. |
+
+Fixtures:
+- `Tests/fixtures/fighting/round-v1.mtbreplay`: a 717-step round recorded by the Linux editor (Kestrel vs Explorer at CPU level 2).
+- `Tests/fighting_match_step_test.cpp` replays it on every host and compares the hash after each step. A host whose maths differs fails at the first step that differs.

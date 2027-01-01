@@ -28,6 +28,12 @@ public:
  bool select_next(unsigned team,unsigned slot){return roster_.select_next(team,slot);}
  bool attacking(unsigned team)const{return team>=1&&team<=2&&moves_[team-1].active_move()!=0;}
  const RosterHealth& roster()const{return roster_;}
+ // Guard for the active fighter of a team (Health::blocking quarters damage).
+ bool set_blocking(unsigned team,bool on){
+  const auto* h=roster_.active_health(team);if(!h)return false;
+  if(h->blocking==on)return true;
+  Health v=*h;v.blocking=on;return roster_.commit_health(team,roster_.round().active(team),v);
+ }
  bool tick(unsigned team,std::uint64_t frame,const mtb::input::GamepadState& input,const HitboxWorld& world,std::uint64_t attackbox,std::uint64_t opponent_hurtbox,unsigned amount){
  if(team>=1&&team<=2)last_[team-1]={};
  if(team<1||team>2||roster_.round().state()!=RoundState::Fighting||!roster_.active_health(team))return false;

@@ -6,6 +6,9 @@
 #include "editor_views.hpp"
 #include "play_test.hpp"
 #include "player_sprite.hpp"
+#include "fight_view.hpp"
+#include <QSaveFile>
+#include <QCryptographicHash>
 #include <functional>
 #include "cinema_renderer.hpp"
 #include "cinema_outfit.hpp"
@@ -561,6 +564,7 @@ class StageWorkspace final : public Workspace {
  NativeViewport* native_;QStackedWidget* views_;QCheckBox* dx12_;
  PlayTestView* play_;QPushButton* play_button_;
  QComboBox* player_;QPushButton* refresh_player_;
+ FightView* fight_=nullptr;QPushButton* fight_button_=nullptr;QComboBox* opponent_=nullptr;
  bool playing_=false; // play view shown (the timer may be paused by the self-test)
 public:
  StageWorkspace(EditorDocument* doc,QWidget* parent):Workspace(doc,Studio::Stage,parent){
@@ -618,6 +622,10 @@ public:
   views_=new QStackedWidget;views_->addWidget(view_);views_->addWidget(native_);views_->addWidget(play_);
   connect(play_,&PlayTestView::stop_requested,this,[this]{set_playing(false);});
   connect(play_,&PlayTestView::status_changed,doc_,&EditorDocument::message);
+  fight_=new FightView;views_->addWidget(fight_);
+  connect(fight_,&FightView::stop_requested,this,[this]{set_fighting(false);});
+  connect(fight_,&FightView::status_changed,doc_,&EditorDocument::message);
+  connect(fight_,&FightView::status_changed,this,[this]{if(fight_->round_over())store_replay();});
   dx12_=new QCheckBox(tr("DX12 view (Core renderer)"));
   dx12_->setToolTip(tr("Draw this stage with the native DX12 sprite pipeline. Click selection works in the normal view."));
   connect(dx12_,&QCheckBox::toggled,this,[this](bool on){set_native(on);});
@@ -653,6 +661,17 @@ public:
    sync_player();
   });
   side->addWidget(play_button_);
+  // Fight test: the selected player against a second fighter (shared
+  // fighting_match_step, same as the AppShell preview).
+  opponent_=new QComboBox;opponent_->setObjectName("FightOpponent");
+  opponent_->setAccessibleName(tr("Fight opponent"));
+  opponent_->addItem(tr("Player 2 (keyboard)"),-1);
+  for(int level=0;level<=3;++level)opponent_->addItem(tr("CPU level %1").arg(level),level);
+  opponent_->setCurrentIndex(3);
+  fight_button_=button(tr("🥊 Fight test"),this,[this]{set_fighting(views_->currentWidget()!=fight_);});
+  fight_button_->setObjectName("FightButton");
+  fight_button_->setToolTip(tr("Enter starts a round. P1: A/D, W, S, F attack, G guard. P2: arrows, K, L. R rematch, Esc stops."));
+  side->addWidget(new QLabel(tr("Fight opponent")));side->addWidget(opponent_);side->addWidget(fight_button_);
   auto* panel=new QWidget;panel->setLayout(side);panel->setFixedWidth(340);
   layout->addWidget(panel);layout->addWidget(views_,1);
   connect(view_,&StageView::object_clicked,this,[this](std::uint64_t id){
@@ -682,6 +701,46 @@ public:
   }
   native_->stop_native();views_->setCurrentWidget(view_);
   return true;
+ }
+ // Fight test view. Loads the stored player sheet (never bakes).
+ bool set_fighting(bool on){
+  if(!on){
+   fight_->stop();
+   views_->setCurrentWidget(dx12_->isChecked()?static_cast<QWidget*>(native_):view_);
+   fight_button_->setText(tr("🥊 Fight test"));play_button_->setEnabled(true);
+   playing_=false;sync_player();
+   return true;
+  }
+  if(play_->running())set_playing(false);
+  QString note;
+  const auto sheet=player::load_sheet(*doc_,note);
+  if(!note.isEmpty())Q_EMIT doc_->message(note);
+  const auto sel=player::selection(*doc_);
+  fight_->set_fighters(sheet,sheet.isNull()?tr("Explorer"):sel.name,{},tr("Explorer"));
+  fight_->set_cpu(opponent_->currentData().toInt());
+  fight_->set_seed(quint64(seed_->value())+1); // the stage generator seed
+  views_->setCurrentWidget(fight_);fight_->setFocus();
+  fight_button_->setText(tr("■ Stop fight test"));play_button_->setEnabled(false);
+  playing_=true;sync_player();
+  Q_EMIT doc_->message(tr("Fight test ready - press Enter to start the round"));
+  return true;
+ }
+ // Saves the finished round's replay under Assets/Replays (never overwrites).
+ QString store_replay(){
+  if(doc_->path().isEmpty()||fight_->replay().steps.empty())return {};
+  const auto text=QByteArray::fromStdString(fighting::to_text(fight_->replay()));
+  const auto hash=QCryptographicHash::hash(text,QCryptographicHash::Sha256).toHex();
+  const auto relative=QStringLiteral("Assets/Replays/round-%1.mtbreplay").arg(QString::fromLatin1(hash.left(12)));
+  QDir root(doc_->folder());
+  if(!root.mkpath("Assets/Replays"))return {};
+  const auto file=root.absoluteFilePath(relative);
+  if(!QFileInfo::exists(file)){QSaveFile out(file);if(!out.open(QIODevice::WriteOnly)||out.write(text)!=text.size()||!out.commit())return {};}
+  doc_->apply(tr("Record fight replay"),[&]{
+   doc_->state()["lastReplay"]=QJsonObject{{"file",relative},{"sha256",QString::fromLatin1(hash)},
+    {"steps",int(fight_->replay().steps.size())},{"final",QString::number(fight_->replay().steps.back().hash,16)},
+    {"winner",int(fight_->winner())},{"format",int(fighting::replay_version)},{"step",int(fighting::match_step_version)}};
+   return true;});
+  return relative;
  }
  void sync_player(){
   const QSignalBlocker block(player_);
@@ -951,7 +1010,103 @@ public:
   const bool starts=start_points_self_test(log);
   const bool placing=objects_self_test(log);
   const bool fighter=player_self_test(log);
-  return generated&&count==32&&added&&drawn&&played&&persisted&&starts&&placing&&fighter&&views_->currentWidget()==view_;
+  const bool fight=fight_self_test(log);
+  return generated&&count==32&&added&&drawn&&played&&persisted&&starts&&placing&&fighter&&fight&&views_->currentWidget()==view_;
+ }
+ // B4: fight test through the real view and keyboard, replay x2, save and
+ // reopen, rematch, guard. No OpenGL needed (sheets are loaded, not baked).
+ bool fight_self_test(QString& log){
+  auto fail=[&](const QString& why){log+=QStringLiteral("Stage: fight test FAILED - %1\n").arg(why);set_fighting(false);return false;};
+  const QString projectFile=doc_->path();
+  auto read=[](const QString& f){QFile x(f);return x.open(QIODevice::ReadOnly)?x.readAll():QByteArray();};
+  const QByteArray savedProject=read(projectFile),savedState=read(projectFile+".editor.json"),memory=doc_->snapshot();
+  struct Restore{std::function<void()> run;~Restore(){run();}} restore{[&]{
+   set_fighting(false);
+   auto write=[](const QString& f,const QByteArray& b){QSaveFile x(f);if(x.open(QIODevice::WriteOnly)){x.write(b);x.commit();}};
+   if(!savedProject.isEmpty())write(projectFile,savedProject);
+   if(!savedState.isEmpty())write(projectFile+".editor.json",savedState);
+   doc_->open(projectFile,false);doc_->restore(memory);refresh();
+  }};
+  // Player 1 is the Character Studio fighter when this platform can bake her.
+  doc_->apply("Fighter look",[&]{
+   doc_->character().set_name(L"Kestrel");
+   auto o=doc_->state().value("appearance").toObject();
+   o["top"]="#8E1F2B";o["trim"]="#E8C04A";o["bottom"]="#23262E";o["pattern"]="chevron";
+   doc_->state()["appearance"]=o;return true;});
+  const bool baked=player::select_character(*doc_).isEmpty();
+  opponent_->setCurrentIndex(opponent_->findData(2));
+  fight_button_->click();
+  fight_->resize(960,540);
+  auto frame=[&]{QImage img(fight_->size(),QImage::Format_ARGB32_Premultiplied);img.fill(Qt::black);fight_->render(&img);return img;};
+  if(views_->currentWidget()!=fight_||fight_->running())return fail("fight view not shown or started before Enter");
+  if(baked!=(fight_->name(1)=="Kestrel"))return fail("selected Character Studio fighter not carried into the fight");
+  auto key=[&](int k,bool down){QKeyEvent e(down?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(fight_,&e);};
+  key(Qt::Key_Return,true);key(Qt::Key_Return,false);
+  if(!fight_->running())return fail("Enter did not start the round");
+  fight_->stop(); // step deterministically from here with the real key state
+  QElapsedTimer clock;clock.start();
+  std::vector<double> frameMs;
+  unsigned steps=0;
+  // Creator-style play: walk in with D, jab with F, guard with G.
+  while(!fight_->round_over()&&steps<6000){
+   const unsigned phase=steps%80;
+   if(phase==0)key(Qt::Key_D,true);
+   if(phase==25){key(Qt::Key_D,false);key(Qt::Key_F,true);}
+   if(phase==27)key(Qt::Key_F,false);
+   if(phase==40)key(Qt::Key_F,true);
+   if(phase==42)key(Qt::Key_F,false);
+   if(phase==60)key(Qt::Key_G,true);
+   if(phase==79)key(Qt::Key_G,false);
+   fight_->advance(fight_->keyboard(1));
+   if(steps%50==0){QElapsedTimer t;t.start();frame();frameMs.push_back(t.nsecsElapsed()/1e6);}
+   if(steps==300)frame().save(QDir(doc_->folder()).absoluteFilePath("fight-mid.png"));
+   ++steps;
+  }
+  const qint64 matchMs=clock.elapsed();
+  if(!fight_->round_over()||!fight_->winner())return fail(QStringLiteral("no K.O. after %1 steps").arg(steps));
+  const unsigned won=fight_->winner();
+  frame().save(QDir(doc_->folder()).absoluteFilePath("fight-ko.png"));
+  const auto replay=fight_->replay();
+  fighting::MatchState a,b;std::vector<std::uint64_t> ha,hb;
+  const long ra=fighting::verify_replay(replay,a,&ha),rb=fighting::verify_replay(replay,b,&hb);
+  if(ra!=-1||rb!=-1||ha!=hb)return fail(QStringLiteral("replay mismatch at %1 / %2").arg(ra).arg(rb));
+  // Store, save, close, reopen, replay from the file.
+  const auto stored=store_replay();
+  if(stored.isEmpty()||!doc_->save())return fail("store or save replay");
+  const auto recorded=doc_->state().value("lastReplay").toObject();
+  doc_->close();
+  if(!doc_->open(projectFile,false))return fail("reopen");
+  refresh();
+  const auto again=doc_->state().value("lastReplay").toObject();
+  fighting::Replay loaded;fighting::MatchState c;
+  const auto bytes=read(QDir(doc_->folder()).absoluteFilePath(again.value("file").toString()));
+  if(again!=recorded||!fighting::from_text(bytes.toStdString(),loaded)||fighting::verify_replay(loaded,c)!=-1||
+     QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex()!=again.value("sha256").toString().toLatin1())
+   return fail("replay after reopen");
+  // Rematch: R starts a fresh round.
+  fight_button_->click();
+  key(Qt::Key_R,true);key(Qt::Key_R,false);fight_->stop();
+  const auto* h1=fight_->match().stage.match().roster().active_health(1);
+  const auto* h2=fight_->match().stage.match().roster().active_health(2);
+  if(fight_->round_over()||!h1||!h2||h1->hp!=1000||h2->hp!=1000||!fight_->replay().steps.empty())return fail("rematch");
+  // Guard: the same landed jab does 25 instead of 100 damage.
+  auto guardTrial=[&](bool guard){
+   fighting::MatchConfig cfg;fighting::MatchState m;fighting::reset_match(m,cfg);
+   input::GamepadState walk;walk.connected=true;walk.lx=1;
+   for(int i=0;i<200&&m.positions[1].x-m.positions[0].x>70;++i)fighting::step_match(m,{walk,input::GamepadState{}},cfg);
+   input::GamepadState jab;jab.connected=true;jab.buttons=std::uint32_t(fighting::preview_buttons::attack);
+   input::GamepadState block;block.connected=true;if(guard)block.buttons=std::uint32_t(fighting::preview_buttons::guard);
+   input::GamepadState none;none.connected=true;
+   fighting::step_match(m,{jab,block},cfg);
+   for(int i=0;i<40;++i)fighting::step_match(m,{none,block},cfg);
+   const auto* h=m.stage.match().roster().active_health(2);return h?1000-int(h->hp):-1;
+  };
+  const int open=guardTrial(false),guarded=guardTrial(true);
+  if(open!=100||guarded!=25)return fail(QStringLiteral("guard damage %1 open vs %2 guarded").arg(open).arg(guarded));
+  std::sort(frameMs.begin(),frameMs.end());
+  log+=QStringLiteral("Stage: fight test ok - %9 vs Explorer, Enter starts, %1 steps to K.O. (P%2 wins, CPU level 2), replay identical twice (%3 hashes), stored %4, reopened and replayed, rematch resets 1000/1000, guard %5 vs %6 damage; paint median %7 ms, sim+paint %8 ms\n")
+   .arg(steps).arg(won).arg(ha.size()).arg(stored).arg(open).arg(guarded).arg(frameMs[frameMs.size()/2],0,'f',2).arg(matchMs).arg(baked?QStringLiteral("Kestrel (Character Studio)"):QStringLiteral("Explorer (no OpenGL to bake Kestrel)"));
+  return true;
  }
  // B2: the Character Studio character as the Stage player. Without desktop
  // OpenGL (e.g. the offscreen platform) baking is reported as skipped.
