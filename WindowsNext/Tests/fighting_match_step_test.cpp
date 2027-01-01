@@ -22,6 +22,14 @@ static std::string fixture(){
  }
  return {};
 }
+static std::string fixture_v1(){
+ std::string dir=__FILE__;dir=dir.substr(0,dir.find_last_of("/\\")+1);
+ for(const std::string& base:{dir,std::string("Tests/"),std::string("WindowsNext/Tests/"),std::string()}){
+  std::ifstream in(base+"fixtures/fighting/round-v1.mtbreplay",std::ios::binary);
+  if(!in)continue;std::ostringstream s;s<<in.rdbuf();return s.str();
+ }
+ return {};
+}
 static GamepadState pad(double lx,std::uint32_t buttons){GamepadState p;p.connected=true;p.lx=lx;p.buttons=buttons;return p;}
 
 int main(){
@@ -49,7 +57,8 @@ int main(){
   const std::string v1="mtb-fight-replay 1 step=1 arena=0x1.4p+9 walk=0x1.68p+7 dt=0x1.47ae147ae147bp-7 reach=0x1.ep+5 damage=100 hp=1000 team=1 seed=43 cpu1=-1 cpu2=2\n";
   Replay one;MatchState m1;reset_match(m1,one.config);
   const std::uint64_t h=(step_match(m1,{pad(1,8),pad(-1,0)},one.config),match_hash(m1));
-  char line[96];std::snprintf(line,sizeof line,"0x1p+0 00000008 -0x1p+0 00000000 %016llx\n",(unsigned long long)h);
+  // v1 wrote buttons with %x (no padding), as the real v1 fixture did.
+  char line[96];std::snprintf(line,sizeof line,"0x1p+0 8 -0x1p+0 0 %016llx\n",(unsigned long long)h);
   assert(from_text(v1+line,one)&&one.steps.size()==1&&one.steps[0].pads[1].connected);
   MatchState m2;assert(verify_replay(one,m2)==-1);
  }
@@ -109,6 +118,10 @@ int main(){
   for(int i=0;i<300;++i)assert(record_step(md,d,{pad(1,0),off}));
   Replay back;assert(from_text(to_text(d),back));MatchState mb;assert(verify_replay(back,mb)==-1);
  }
+ // 7b. The real v1 fixture (written by the first editor build) still reads,
+ // verifies and converts to the v2 fixture.
+ {Replay one;MatchState m1;assert(from_text(fixture_v1(),one)&&verify_replay(one,m1)==-1);
+  std::string lf;for(char ch:text)if(ch!='\r')lf+=ch;assert(to_text(one)==lf);}
  // 8. Second review: one spelling per replay (canonical bytes only), and
  // non-finite pads are never recorded.
  {

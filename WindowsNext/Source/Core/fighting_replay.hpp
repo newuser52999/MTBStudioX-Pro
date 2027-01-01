@@ -164,7 +164,10 @@ inline bool from_text(const std::string& text,Replay& out){
   if(t.size()!=fields||r.steps.size()>=max_replay_steps)return false;
   ReplayStep s;std::size_t k=0;
   for(auto& p:s.pads){
-   if(!parse_hexfloat(t[k++],p.lx)||std::abs(p.lx)>1||!is_lower_hex(t[k],8))return false;
+   // v2: fixed 8 digits. v1 wrote %x: 1-8 lower-case digits, no leading zeros.
+   if(!parse_hexfloat(t[k++],p.lx)||std::abs(p.lx)>1)return false;
+   const auto& b=t[k];
+   if(version==1?!(is_lower_hex(b,b.size())&&b.size()<=8&&(b.size()==1||b[0]!='0')):!is_lower_hex(b,8))return false;
    p.buttons=std::uint32_t(std::stoul(t[k++],nullptr,16));
    if(version==1)p.connected=true;
    else{if(t[k]!="0"&&t[k]!="1")return false;p.connected=t[k++]=="1";}
