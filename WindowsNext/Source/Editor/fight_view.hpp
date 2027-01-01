@@ -23,6 +23,7 @@ public:
  void set_seed(std::uint64_t seed){seed_=seed;}
  bool start_round();       // also the rematch
  void stop();
+ void leave(); // back to "Press Enter" (leaving the fight view)
  bool running()const{return timer_.isActive();}
  bool round_over()const;
  unsigned winner()const;   // 0 while fighting
@@ -45,7 +46,7 @@ private:
  void tick();
  fighting::MatchState match_;
  fighting::Replay replay_;
- QTimer timer_;QElapsedTimer clock_;double pending_=0;
+ QTimer timer_;QElapsedTimer clock_;double pending_=0;qint64 lastNs_=0;
  std::set<int> held_;
  QImage sheets_[2];QString names_[2];
  int cpuLevel_=2;std::uint64_t seed_=1;

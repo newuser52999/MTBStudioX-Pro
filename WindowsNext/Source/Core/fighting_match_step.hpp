@@ -1,4 +1,6 @@
 #pragma once
+// Build the Core simulation without FP contraction (-ffp-contract=off; MSVC
+// /fp:precise, the default): fused multiply-adds change the state hashes.
 // One fixed-step 2D match, shared by every host (AppShell preview, editor fight
 // view, headless replay tests). This is the loop AppShell ran inline, moved here
 // unchanged, plus guard input. Interface version: fighting_match_step 1.
@@ -36,7 +38,13 @@ struct MatchState {
 };
 
 // Same start as AppShell's fighting preview (automatic replacements on).
+inline bool valid_config(const MatchConfig& c){
+ auto pos=[](double v){return std::isfinite(v)&&v>0;};
+ return pos(c.arena)&&pos(c.walk)&&pos(c.dt)&&c.dt<=0.25&&pos(c.reach)&&c.hp>0&&
+        (c.team==TeamSize::Solo||c.team==TeamSize::Trio||c.team==TeamSize::Six);
+}
 inline bool reset_match(MatchState& m,const MatchConfig& c){
+ if(!valid_config(c))return false;
  m.stage={};m.positions={{{100,0,40,100},{500,0,40,100}}};m.frame=m.steps=0;
  if(!m.stage.reset(c.team,c.hp,true))return false;
  if(!m.knockback.reset(m.positions,c.arena))return false;
@@ -108,10 +116,11 @@ struct CpuOpponent {
  std::uint64_t seed=1;unsigned level=2;
  input::GamepadState pad(const MatchState& m,unsigned team)const{
   input::GamepadState out;out.connected=true;
-  if(level==0)return out;
+  if(level==0||team<1||team>2)return out;
   const unsigned me=team-1,other=1-me;
   const double gap=(m.positions[other].x+m.positions[other].width*.5)-(m.positions[me].x+m.positions[me].width*.5);
-  std::uint64_t r=seed^(m.steps*0x9E3779B97F4A7C15ull);r^=r>>31;r*=0xBF58476D1CE4E5B9ull;r^=r>>29;
+  // Decisions hold for 12 steps (120 ms) so a guard or approach lasts.
+  std::uint64_t r=seed^((m.steps/12+1)*0x9E3779B97F4A7C15ull);r^=r>>31;r*=0xBF58476D1CE4E5B9ull;r^=r>>29;
   const unsigned roll=unsigned(r%100);
   const bool inReach=std::abs(gap)<80;
   if(!inReach){out.lx=gap<0?-1:1;return out;}

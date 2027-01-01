@@ -705,7 +705,7 @@ public:
  // Fight test view. Loads the stored player sheet (never bakes).
  bool set_fighting(bool on){
   if(!on){
-   fight_->stop();
+   fight_->leave(); // review: Enter must start a round on the next visit
    views_->setCurrentWidget(dx12_->isChecked()?static_cast<QWidget*>(native_):view_);
    fight_button_->setText(tr("🥊 Fight test"));play_button_->setEnabled(true);
    playing_=false;sync_player();
@@ -734,6 +734,7 @@ public:
   QDir root(doc_->folder());
   if(!root.mkpath("Assets/Replays"))return {};
   const auto file=root.absoluteFilePath(relative);
+  if(doc_->state().value("lastReplay").toObject().value("sha256").toString()==QString::fromLatin1(hash))return relative; // already recorded
   if(!QFileInfo::exists(file)){QSaveFile out(file);if(!out.open(QIODevice::WriteOnly)||out.write(text)!=text.size()||!out.commit())return {};}
   doc_->apply(tr("Record fight replay"),[&]{
    doc_->state()["lastReplay"]=QJsonObject{{"file",relative},{"sha256",QString::fromLatin1(hash)},
@@ -1083,8 +1084,16 @@ public:
   if(again!=recorded||!fighting::from_text(bytes.toStdString(),loaded)||fighting::verify_replay(loaded,c)!=-1||
      QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex()!=again.value("sha256").toString().toLatin1())
    return fail("replay after reopen");
-  // Rematch: R starts a fresh round.
+  // Leaving mid-round and coming back: Enter starts a new round (review).
   fight_button_->click();
+  key(Qt::Key_Return,true);key(Qt::Key_Return,false);fight_->stop();
+  fight_->advance(fight_->keyboard(1));
+  fight_button_->click();fight_button_->click();
+  key(Qt::Key_Return,true);key(Qt::Key_Return,false);
+  const bool restarted=fight_->running()&&fight_->replay().steps.empty();
+  fight_->stop();
+  if(!restarted)return fail("Enter did not start a round after leaving the fight view");
+  // Rematch: R starts a fresh round.
   key(Qt::Key_R,true);key(Qt::Key_R,false);fight_->stop();
   const auto* h1=fight_->match().stage.match().roster().active_health(1);
   const auto* h2=fight_->match().stage.match().roster().active_health(2);

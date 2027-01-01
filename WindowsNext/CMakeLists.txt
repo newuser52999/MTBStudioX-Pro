@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 if(WIN32)
 add_executable(mtbstudiox_pro WIN32 Source/AppShell/main.cpp)
+# /fp:precise (MSVC default) keeps fighting replay hashes host-independent; do not add /fp:contract or /fp:fast.
 target_compile_definitions(mtbstudiox_pro PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(mtbstudiox_pro PRIVATE user32 gdi32 shell32 ole32 uuid dxgi d3d12 psapi windowscodecs comdlg32 d3dcompiler dbghelp winmm sapi)
 target_sources(mtbstudiox_pro PRIVATE Source/Core/audio_optional_codec_decoder.cpp)
@@ -1028,6 +1029,10 @@ if(BUILD_TESTING)
    add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   endif()
   target_compile_features(${test_name}_test PRIVATE cxx_std_20)
+  if(test_name STREQUAL "fighting_match_step" AND NOT MSVC)
+   # Replay hashes must not depend on FMA contraction (default on some hosts).
+   target_compile_options(${test_name}_test PRIVATE -ffp-contract=off)
+  endif()
   if(test_name STREQUAL "main_control_ids")
    # Reads main.cpp itself to find two controls sharing a command id.
    target_compile_definitions(${test_name}_test PRIVATE "MTB_MAIN_CPP=\"${CMAKE_CURRENT_SOURCE_DIR}/Source/AppShell/main.cpp\"")

@@ -28,12 +28,13 @@ bool FightView::start_round(){
  replay_=fighting::Replay{};
  replay_.seed=seed_;replay_.cpu[1]=cpuLevel_;
  if(!fighting::reset_match(match_,replay_.config))return false;
- started_=true;pending_=0;clock_.start();timer_.start(8);setFocus();
+ started_=true;pending_=0;clock_.start();lastNs_=0;timer_.start(8);setFocus();
  Q_EMIT status_changed(tr("Round started: %1 vs %2").arg(names_[0],names_[1]));
  update();return true;
 }
 
 void FightView::stop(){timer_.stop();held_.clear();}
+void FightView::leave(){stop();started_=false;update();}
 
 bool FightView::round_over()const{
  return started_&&const_cast<fighting::MatchState&>(match_).stage.match().roster().round().state()!=fighting::RoundState::Fighting;
@@ -71,7 +72,9 @@ bool FightView::advance(const input::GamepadState& one,const input::GamepadState
 }
 
 void FightView::tick(){
- pending_+=std::min(clock_.restart()/1000.0,0.08);
+ // nsecsElapsed keeps the sub-millisecond remainder (restart() rounds to ms).
+ const qint64 now=clock_.nsecsElapsed();
+ pending_+=std::min((now-lastNs_)/1e9,0.08);lastNs_=now;
  for(int n=0;n<8&&pending_>=replay_.config.dt&&!round_over();++n){pending_-=replay_.config.dt;advance(keyboard(1));}
  update();
 }
