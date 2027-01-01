@@ -13,6 +13,7 @@
 #include "rig.hpp"
 #include "clone_scene_model.hpp"
 #include "../AppShell/stage_object_editor.hpp"
+#include "../Core/stage_generation_session.hpp"
 #include <QTreeWidget>
 #include <QDate>
 #include <QProgressBar>
@@ -725,7 +726,15 @@ public:
  bool finish(bool ok,const stage::InteractiveStage& next){
   generate_->setEnabled(true);
   if(!ok){Q_EMIT doc_->message(tr("Stage generation rejected these settings."));return false;}
-  return doc_->apply(tr("Generate stage"),[&]{return doc_->session().restore_stage_state(next,stage::StageCheckpointSystem{});});
+  // Give the new terrain the start point the Core helper computes for it, in
+  // the same undoable restore (previously an empty checkpoint set: a generated
+  // stage had no start point to play from or to keep after save and reopen).
+  stage::StageCheckpointSystem points;
+  if(!stage::generated_stage_checkpoints(next,points)){
+   Q_EMIT doc_->message(tr("The generated stage has no ground where the player can start."));
+   return false;
+  }
+  return doc_->apply(tr("Generate stage"),[&]{return doc_->session().restore_stage_state(next,points);});
  }
  bool generate(bool async,const stage::StageGenerationRequest* given=nullptr){
   const auto r=given?*given:request();
@@ -840,6 +849,7 @@ public:
   return generate(false,&plan.stage)?plan.summary:QString();
  }
  bool self_test(QString& log)override{
+  const bool persisted=generated_spawn_self_test(log); // first: later checks start from the same stage as before
   preset_->setCurrentIndex(1);seed_->setValue(42);segments_->setValue(32);
   const bool generated=generate(false);
   const auto count=doc_->session().stage_objects().size();
@@ -890,7 +900,44 @@ public:
   log+=QStringLiteral("Stage: play test (MTBX bridge) %1 - %2\n").arg(played?"ok":"FAILED",play_log);
   const bool starts=start_points_self_test(log);
   const bool placing=objects_self_test(log);
-  return generated&&count==32&&added&&drawn&&played&&starts&&placing&&views_->currentWidget()==view_;
+  return generated&&count==32&&added&&drawn&&played&&persisted&&starts&&placing&&views_->currentWidget()==view_;
+ }
+ // Generate -> Play -> save -> reopen -> Play (issue 14 handoff for #343):
+ // generated terrain must carry the start point the Core helper computes for
+ // it, that start point must survive save and reopen, and play must land on it
+ // again after reopening.
+ bool generated_spawn_self_test(QString& log){
+  preset_->setCurrentIndex(1);seed_->setValue(42);segments_->setValue(32);
+  if(!generate(false)){log+=QStringLiteral("Stage: generated spawn FAILED - generate\n");return false;}
+  stage::StageCheckpointSystem expected;
+  const auto& points=doc_->session().stage_checkpoints();
+  const bool computed=stage::generated_stage_checkpoints(doc_->session().stage_objects(),expected);
+  auto same=[](const std::vector<stage::CheckpointState>& a,const std::vector<stage::CheckpointState>& b){
+   if(a.size()!=b.size())return false;
+   for(std::size_t i=0;i<a.size();++i)if(a[i].id!=b[i].id||a[i].x!=b[i].x||a[i].y!=b[i].y||a[i].active!=b[i].active)return false;
+   return true;
+  };
+  const bool spawn=computed&&points.active_id()!=0&&same(points.snapshot(),expected.snapshot());
+  auto lands=[this]{
+   if(!set_playing(true))return false;
+   play_->stop();
+   stage::PlayInput idle;
+   for(int i=0;i<180;++i)play_->advance(1.0/60,idle);
+   const bool ok=play_->game().player().grounded&&play_->game().deaths()==0;
+   set_playing(false);
+   return ok;
+  };
+  const bool played=spawn&&lands();
+  const auto before=points.snapshot();
+  const QString file=doc_->path();
+  const bool saved=played&&doc_->save();
+  const bool reopened=saved&&doc_->open(file,false);
+  if(reopened)refresh();
+  const bool kept=reopened&&doc_->session().stage_checkpoints().active_id()==expected.active_id()&&same(doc_->session().stage_checkpoints().snapshot(),before);
+  const bool replayed=kept&&lands();
+  log+=QStringLiteral("Stage: generated spawn %1 - start point %2, play %3, save %4, reopen %5, kept %6, play again %7\n")
+   .arg(replayed?"ok":"FAILED").arg(spawn?"yes":"NO").arg(played?"lands":"NO").arg(saved?"ok":"NO").arg(reopened?"ok":"NO").arg(kept?"yes":"NO").arg(replayed?"lands":"NO");
+  return replayed;
  }
  // Adds ground, a door and a breakable, then drags and resizes the ground with
  // real mouse events, has a drop into other ground refused, and undoes it all.
@@ -1002,32 +1049,49 @@ public:
   };
   const auto objects=doc_->session().stage_objects().size();
   const int undo=doc_->undo_stack()->index();
-  const bool first=add_start_point()&&points().size()==1&&points()[0].active&&selected_point()==1;
-  const bool second=first&&add_start_point()&&points().size()==2&&points()[0].active&&selected_point()==2;
+  // Generated terrain already has its own active start point; the points
+  // added here come after it and are found by id, not by position.
+  const auto start=points();
+  const auto base=start.size();
+  const std::uint64_t generated_active=doc_->session().stage_checkpoints().active_id();
+  auto pt=[&](std::uint64_t id){for(const auto& p:points())if(p.id==id)return p;return stage::CheckpointState{};};
+  auto active_is=[&](std::uint64_t id){return doc_->session().stage_checkpoints().active_id()==id&&pt(id).active;};
+  const bool first=add_start_point()&&points().size()==base+1&&selected_point()!=0;
+  const std::uint64_t a=first?selected_point():0;
+  // The first point becomes active only when there was none before it.
+  const bool first_active=base==0?active_is(a):active_is(generated_active);
+  const bool second=first&&first_active&&add_start_point()&&points().size()==base+2&&selected_point()!=a&&selected_point()!=0;
+  const std::uint64_t b=second?selected_point():0;
   bool moved=false,kept=false,begins=false,undone=false,removed=false;
   if(second){
-   const auto before=points()[1];
-   moved=drag(before,middle(before)+QPointF(600,-40))&&points()[1].x>before.x+500&&selected_point()==2;
-   const auto there=points()[1];
+   const auto before=pt(b);
+   moved=drag(before,middle(before)+QPointF(600,-40))&&pt(b).x>before.x+500&&selected_point()==b;
+   const auto there=pt(b);
    drag(there,middle(there)+QPointF(0,-100000));                     // dropped from far above: lands again
-   moved=moved&&points()[1].x>before.x+500;
-   const auto held=points()[1];
+   moved=moved&&pt(b).x>before.x+500;
+   const auto held=pt(b);
    drag(held,middle(held)+QPointF(1e6,0));                          // off the stage: refused
-   kept=points()[1].x==held.x&&points()[1].y==held.y;
-   select_point(2);
-   begins=begin_at_selected()&&points()[1].active&&!points()[0].active&&set_playing(true);
+   kept=pt(b).x==held.x&&pt(b).y==held.y;
+   select_point(b);
+   begins=begin_at_selected()&&active_is(b)&&!pt(a).active&&set_playing(true);
    play_->stop();
-   begins=begins&&std::abs(play_->game().player().x-held.x)<1&&play_->game().checkpoint()==2;
+   begins=begins&&std::abs(play_->game().player().x-held.x)<1&&play_->game().checkpoint()==b;
    for(int i=0;begins&&i<120;++i)play_->advance(1.0/60,{});
    begins=begins&&play_->game().player().grounded&&play_->game().deaths()==0;
    set_playing(false);
-   select_point(2);
-   removed=remove_selected()&&points().size()==1&&points()[0].active&&doc_->session().stage_objects().size()==objects;
+   select_point(b);
+   removed=remove_selected()&&points().size()==base+1&&pt(b).id==0&&doc_->session().stage_objects().size()==objects;
    doc_->undo_stack()->undo();
-   undone=points().size()==2&&points()[1].active&&points()[1].x==held.x;
+   undone=points().size()==base+2&&active_is(b)&&pt(b).x==held.x;
   }
   doc_->undo_stack()->setIndex(undo);
-  const bool clean=points().empty()&&doc_->session().stage_objects().size()==objects;
+  auto same_as_start=[&]{
+   const auto now=points();
+   if(now.size()!=start.size())return false;
+   for(std::size_t i=0;i<now.size();++i)if(now[i].id!=start[i].id||now[i].x!=start[i].x||now[i].y!=start[i].y||now[i].active!=start[i].active)return false;
+   return true;
+  };
+  const bool clean=same_as_start()&&doc_->session().stage_objects().size()==objects;
   log+=QStringLiteral("Stage: start points add %1, drag %2, off stage refused %3, begin here %4, remove %5, undo %6\n")
    .arg(second?"ok":"FAILED",moved?"ok":"FAILED",kept?"ok":"FAILED",begins?"ok":"FAILED",removed?"ok":"FAILED",undone&&clean?"ok":"FAILED");
   return second&&moved&&kept&&begins&&removed&&undone&&clean;
