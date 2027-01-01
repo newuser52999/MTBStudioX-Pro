@@ -17,6 +17,7 @@
 #include <QTextStream>
 #include <QUndoStack>
 #include <algorithm>
+#include <cstring>
 
 namespace mtb::editor::cinema {
 int creator_test(const QString& output){
@@ -176,6 +177,11 @@ int creator_test(const QString& output){
   auto s2=takes_needing_render(doc,&bad);
   check(std::find(bad.begin(),bad.end(),second)!=bad.end()&&std::find(s2.begin(),s2.end(),second)==s2.end(),
         "corrupt take reported unreadable");
+  // Truncated after the JSON chunk (no binary data) is unreadable too.
+  { QFile f(p2);f.open(QIODevice::WriteOnly|QIODevice::Truncate);
+    quint32 j=0;std::memcpy(&j,keep.constData()+12,4);f.write(keep.left(20+j)); }
+  bad.clear();s2=takes_needing_render(doc,&bad);
+  check(std::find(bad.begin(),bad.end(),second)!=bad.end(),"take truncated after JSON reported unreadable");
   { QFile f(p2);f.open(QIODevice::WriteOnly|QIODevice::Truncate);f.write(keep); }
  }
  if(!check(doc.save(),"save"))return 5;

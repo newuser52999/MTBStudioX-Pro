@@ -148,8 +148,18 @@ QByteArray glb_head(QFile& file){
  if(head.size()<20)return head;
  quint32 length=0;
  std::memcpy(&length,head.constData()+12,4);
- if(length>limit)return {};
- return head+file.read(length);
+ quint32 total=0;
+ std::memcpy(&total,head.constData()+8,4);
+ // The header's total must match the file, and a BIN chunk header must
+ // follow the JSON and end exactly at the file end (data itself unread).
+ if(length>limit||qint64(total)!=file.size()||qint64(length)+28>file.size())return {};
+ head+=file.read(length);
+ const auto bin=file.read(8);
+ if(head.size()!=qsizetype(20+length)||bin.size()!=8||bin.mid(4,4)!=QByteArray("BIN\0",4))return {};
+ quint32 binLength=0;
+ std::memcpy(&binLength,bin.constData(),4);
+ if(quint64(28)+length+binLength!=total)return {};
+ return head;
 }
 }
 int glb_outfit_revision(const QByteArray& glb){
@@ -170,13 +180,16 @@ std::vector<quint64> takes_needing_render(const EditorDocument& doc,std::vector<
   bool valid=false;
   const auto json=file.open(QIODevice::ReadOnly)?glb_json(glb_head(file),valid):QJsonObject{};
   if(!valid){if(missing)missing->push_back(asset.id);continue;}
-  bool studio=false;
+  bool studio=false,textured=false;
   for(const auto& m:json.value("materials").toArray()){
    const auto name=m.toObject().value("name").toString();
-   studio|=name==QLatin1String(surfaces[std::size_t(Finish::Studio)].name)||name.startsWith("Outfit ");
+   textured|=name.startsWith("Outfit ");
+   studio|=textured||name==QLatin1String(surfaces[std::size_t(Finish::Studio)].name);
   }
   if(!studio)continue;
-  const auto stamp=json.value("asset").toObject().value("extras").toObject().value("mtbOutfit").toString("plain");
+  // A textured take without a stamp can't be matched: treat it as stale.
+  const auto stamp=json.value("asset").toObject().value("extras").toObject()
+                       .value("mtbOutfit").toString(textured?"unstamped":"plain");
   if(stamp!=current)stale.push_back(asset.id);
  }
  return stale;

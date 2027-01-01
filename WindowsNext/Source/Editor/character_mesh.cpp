@@ -27,7 +27,7 @@ struct Tailor {
  // patterned outfit. Set by the caller, never inferred from colour.
  quint8 garment=0;
  bool tagging=false;
- template<class F> void wear(quint8 g,F&& emit){garment=g;emit();garment=0;}
+ template<class F> void wear(quint8 g,F&& emit){const auto outer=garment;garment=g;emit();garment=outer;}
  C paint(style::Dye d)const{
   const C base=style::color(m,o,d);
   if(!d.roots&&QLatin1StringView(d.key)!="skin")return base;
@@ -63,7 +63,10 @@ struct Tailor {
   for(int i=1;i<rows;++i)for(int j=0;j<sides;++j)vertex(i,j);
   const auto last=quint32(scene.vertices.size());
   vertex(rows,0);
-  if(tagging)scene.outfit.resize(scene.vertices.size(),garment);
+  if(tagging){
+   Q_ASSERT(scene.outfit.size()==first); // every emitter goes through surface()
+   scene.outfit.resize(scene.vertices.size(),garment);
+  }
   auto tri=[&](quint32 a,quint32 b,quint32 c){
    auto& v=scene.vertices;
    const auto n=V::crossProduct(v[b].position-v[a].position,v[c].position-v[a].position);
