@@ -124,6 +124,26 @@ bool FightView::advance(){
  return ok;
 }
 
+bool FightView::load_replay(const fighting::Replay& r){
+ if(!r.bout)return false;
+ auto find=[&](const std::string& id){for(std::size_t i=0;i<roster_.size();++i)if(roster_[i].id.toStdString()==id)return int(i);return -1;};
+ const int a=find(r.fighter[0]),b=find(r.fighter[1]);
+ if(a<0||b<0)return false;
+ pick_={{a,b}};
+ for(std::size_t i=0;i<arenas().size();++i)if(arenas()[i].id.toStdString()==r.arena)arena_=int(i);
+ cpuLevel_=r.cpu[1];
+ source_=r;playback_=0;playing_back_=true;stop();
+ if(!fighting::start_bout(bout_,r.config,r.rules))return false;
+ screen_=Screen::Bout;
+ return true;
+}
+bool FightView::playback_step(){
+ if(!playing_back_||playback_>=source_.steps.size())return false;
+ fighting::step_bout(bout_,source_.steps[playback_].pads,source_.config);
+ ++playback_;
+ return true;
+}
+
 void FightView::tick(){
  const qint64 now=clock_.nsecsElapsed();
  pending_+=std::min((now-lastNs_)/1e9,0.08);lastNs_=now;
@@ -287,6 +307,9 @@ void FightView::paintEvent(QPaintEvent*){
  p.setRenderHint(QPainter::SmoothPixmapTransform);
  draw_arena(p);
  if(screen_==Screen::Bout||screen_==Screen::Paused||screen_==Screen::Results){draw_fighters(p);draw_hud(p);}
+ if(!caption_.isEmpty()){QFont f=font();f.setPointSize(14);f.setBold(true);p.setFont(f);p.setPen(QColor(250,220,90));
+  p.drawText(QRectF(0,height()-40,width()-16,30),Qt::AlignRight|Qt::AlignVCenter,caption_);}
+ if(playing_back_)return; // movie frames: no menus
  switch(screen_){
  case Screen::Title:draw_menu(p,tr("MTB Fight"),option_lines(int(rules_.round_seconds),int(rules_.rounds_to_win),cpuLevel_),menu_,tr("Up/Down choose, Left/Right change, Enter select, Esc leave"));break;
  case Screen::Controls:{

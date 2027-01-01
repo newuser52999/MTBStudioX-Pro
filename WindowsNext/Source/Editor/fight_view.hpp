@@ -53,6 +53,12 @@ public:
  QString arena_id()const{return arenas()[std::size_t(arena_)].id;}
  QString fighter_id(unsigned player)const;
  void set_overlay(bool on){overlay_=on;update();}
+ // Playback of a recorded bout (movie export): picks fighters and arena by ID,
+ // then steps with the recorded pads only. Nothing is recorded.
+ bool load_replay(const fighting::Replay& r);
+ bool playback_step();                  // false at the end of the recording
+ std::size_t playback_position()const{return playback_;}
+ void set_caption(const QString& text){caption_=text;}
 Q_SIGNALS:
  void status_changed(const QString& text);
  void stop_requested();
@@ -86,9 +92,11 @@ private:
  std::array<std::array<int,ActionCount>,2> keys_{};
  std::array<std::array<std::uint32_t,ActionCount>,2> padButtons_{};
  Screen screen_=Screen::Title;
+ fighting::Replay source_;std::size_t playback_=0;bool playing_back_=false;QString caption_;
  bool overlay_=false;
 };
 // Standalone play (fight_standalone.cpp): --play-fight and --play-fight-check.
 int play_fight(const QString& project);
 int play_fight_check(const QString& project,const QString& folder);
+int fight_movie_check(const QString& project,const QString& folder); // works on the project in place: pass a copy
 }

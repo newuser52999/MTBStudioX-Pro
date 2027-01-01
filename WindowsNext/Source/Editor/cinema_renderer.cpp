@@ -292,7 +292,9 @@ QString encode_attempt(const QString& encoder,const QString& probe,const QString
  progress(0,info.codec);
  QProcess process;
  QStringList args{"-nostdin","-v","error","-f","rawvideo","-pixel_format","rgb24",
-   "-video_size",dimensions,"-framerate",QString::number(fps),"-i","pipe:0","-an"};
+   "-video_size",dimensions,"-framerate",info.rate_den==1?QString::number(info.rate_num):QString("%1/%2").arg(info.rate_num).arg(info.rate_den),"-i","pipe:0"};
+ if(info.audio.isEmpty())args<<"-an";
+ else args<<"-i"<<info.audio<<"-map"<<"0:v"<<"-map"<<"1:a"<<"-c:a"<<"aac"<<"-b:a"<<"160k";
  args+=codec_options(info.codec,size);
  args<<"-movflags"<<"+faststart"<<output;
  process.start(encoder,args);
@@ -319,17 +321,18 @@ QString encode_attempt(const QString& encoder,const QString& probe,const QString
   return abort(QObject::tr("Encoding failed."),true);
  if(QFileInfo(output).size()>128*1024*1024)return QObject::tr("Film exceeds 128 MiB. Choose a lower resolution.");
  process.start(probe,{"-v","error","-threads","4","-count_frames","-show_entries",
-  "stream=codec_name,width,height,nb_read_frames,pix_fmt,avg_frame_rate","-of","json",output});
+  "stream=codec_type,codec_name,width,height,nb_read_frames,pix_fmt,avg_frame_rate","-of","json",output});
  if(!process.waitForFinished(60000)||process.exitStatus()!=QProcess::NormalExit||process.exitCode())
   return abort(QObject::tr("Video verification failed."),true);
  if(!process.readAllStandardError().trimmed().isEmpty())
   return abort(QObject::tr("The decoder reported a damaged video stream."),true);
  const auto streams=QJsonDocument::fromJson(process.readAllStandardOutput()).object()["streams"].toArray();
- if(streams.size()!=1)return abort(QObject::tr("Expected a single video stream."),true);
- const auto video=streams.at(0).toObject();
+ if(streams.size()!=(info.audio.isEmpty()?1:2))return abort(QObject::tr("Expected a single video stream."),true);
+ QJsonObject video;
+ for(const auto& st:streams)if(st.toObject()["codec_type"]=="video")video=st.toObject();
  if(video["codec_name"]!="h264"||video["width"].toInt()!=size.width()||
     video["height"].toInt()!=size.height()||video["pix_fmt"]!="yuv420p"||
-    video["nb_read_frames"].toString().toInt()!=frames||video["avg_frame_rate"]!="24/1")
+    video["nb_read_frames"].toString().toInt()!=frames||video["avg_frame_rate"]!=QString("%1/%2").arg(info.rate_num).arg(info.rate_den))
   return abort(QObject::tr("The decoded video does not match the requested film."),true);
  return {};
 }
@@ -359,6 +362,15 @@ QString write_film(const QString& encoder,const QString& probe,const QString& ou
  if(!film.rename(output))return film.errorString();
  return {};
 }
+}
+
+QString encode_frames(const QString& output,QSize size,int frames,const std::function<QImage(int)>& frame,
+                      RenderInfo& info,const std::function<void(int,const QString&)>& progress){
+ const auto encoder=media_tool("ffmpeg"),probe=media_tool("ffprobe");
+ if(encoder.isEmpty()||probe.isEmpty())return QObject::tr("FFmpeg and ffprobe are needed to export MP4.");
+ if(info.rate_num<=0||info.rate_den<=0||frames<=0||size.isEmpty())return QObject::tr("Invalid export settings.");
+ info.codec=choose_encoder(encoder,QString("%1x%2").arg(size.width()).arg(size.height()),size,info);
+ return write_film(encoder,probe,output,size,frames,frame,progress,info);
 }
 
 QString encode_movie(QOffscreenSurface& surface,const Scene& scene,const QString& output,

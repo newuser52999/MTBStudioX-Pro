@@ -17,7 +17,7 @@ add_executable(mtbstudiox_editor
  editor_main.cpp
  character_panel.cpp character_panel.hpp
  character_view.cpp character_mesh.cpp character_style.hpp
- cinema_scene.cpp cinema_scene.hpp cinema_glb.cpp cinema_outfit.hpp creator_test.cpp player_sprite.cpp player_sprite.hpp fight_view.cpp fight_view.hpp fight_standalone.cpp
+ cinema_scene.cpp cinema_scene.hpp cinema_glb.cpp cinema_outfit.hpp creator_test.cpp player_sprite.cpp player_sprite.hpp fight_view.cpp fight_view.hpp fight_standalone.cpp fight_movie.cpp fight_movie.hpp
  cinema_renderer.cpp cinema_renderer.hpp
  cinema_project.cpp cinema_project.hpp
  cinema_dialog.cpp cinema_dialog.hpp

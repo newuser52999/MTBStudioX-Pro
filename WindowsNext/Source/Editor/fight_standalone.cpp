@@ -6,6 +6,11 @@
 #include "editor_document.hpp"
 #include "fight_view.hpp"
 #include "player_sprite.hpp"
+#include "fight_movie.hpp"
+#include "cinema_project.hpp"
+#include <QCryptographicHash>
+#include <QJsonObject>
+#include <QSaveFile>
 #include "../Core/sdl_gamepads.hpp"
 #include <QApplication>
 #include <QCoreApplication>
@@ -80,5 +85,85 @@ int play_fight_check(const QString& project,const QString& folder){
  log<<QStringLiteral("step+paint(every 10th) ms: median %1 p99 %2 worst %3; steps over the 10 ms budget %4 of %5; wall %6 ms").arg(p50,0,'f',3).arg(p99,0,'f',3).arg(worst,0,'f',2).arg(over).arg(ms.size()).arg(total)<<Qt::endl;
  log<<(failures?"PLAY FIGHT CHECK FAILED ":"PLAY FIGHT CHECK PASSED ")<<failures<<Qt::endl;
  return failures?3:0;
+}
+
+// B5: replay movies from a real bout. Works on `project` in place, so pass a
+// disposable copy. Plays a bout by keys, stores its replay, exports movies at
+// fractional and whole frame rates, verifies each, re-renders, imports one
+// into Movie Studio, reopens the project and exports again.
+int fight_movie_check(const QString& project,const QString& folder){
+ QDir out(folder);if(folder.isEmpty()||!out.mkpath("."))return 1;
+ QFile reportFile(out.absoluteFilePath("fight-movie-check.txt"));
+ if(!reportFile.open(QIODevice::WriteOnly|QIODevice::Truncate))return 1;
+ QTextStream log(&reportFile);
+ int failures=0;auto check=[&](bool ok,const QString& what){log<<(ok?"PASS ":"FAIL ")<<what<<Qt::endl;failures+=!ok;return ok;};
+ EditorDocument doc;QString why;
+ {
+  FightView view;
+  if(!check(load(doc,view,project,why),"open "+project+" "+why))return 2;
+  view.resize(640,360);view.open();view.stop();
+  auto key=[&](int k){for(bool d:{true,false}){QKeyEvent e(d?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(&view,&e);}};
+  auto hold=[&](int k,bool d){QKeyEvent e(d?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(&view,&e);};
+  key(Qt::Key_Return);key(Qt::Key_Return);key(Qt::Key_Return);
+  unsigned steps=0;
+  while(!view.finished()&&steps<60000){
+   const unsigned ph=steps%80;
+   if(ph==0)hold(view.key_for(1,FightView::Right),true);
+   if(ph==25){hold(view.key_for(1,FightView::Right),false);hold(view.key_for(1,FightView::Attack),true);}
+   if(ph==27)hold(view.key_for(1,FightView::Attack),false);
+   view.advance();++steps;
+  }
+  if(!check(view.finished(),QStringLiteral("bout played by keys (%1 steps)").arg(steps)))return 3;
+  const auto text=QByteArray::fromStdString(fighting::to_text(view.replay()));
+  QDir root(doc.folder());root.mkpath("Assets/Replays");
+  const QString relative="Assets/Replays/movie-check.mtbreplay";
+  QSaveFile f(root.absoluteFilePath(relative));
+  check(f.open(QIODevice::WriteOnly)&&f.write(text)==text.size()&&f.commit(),"replay stored");
+  doc.apply("Record fight replay",[&]{doc.state()["lastReplay"]=QJsonObject{{"file",relative}};return true;});
+  check(doc.save(),"project saved");
+ }
+ auto loadReplay=[&](fighting::Replay& r){
+  QFile f(QDir(doc.folder()).absoluteFilePath(doc.state().value("lastReplay").toObject().value("file").toString()));
+  return f.open(QIODevice::ReadOnly)&&fighting::from_text(f.readAll().toStdString(),r);
+ };
+ fighting::Replay replay;
+ if(!check(loadReplay(replay),"replay read back"))return 4;
+ const auto before=QByteArray::fromStdString(fighting::to_text(replay));
+ struct Rate{int num,den;const char* name;} rates[]={{24000,1001,"23.976"},{30000,1001,"29.97"},{60,1,"60"}};
+ std::vector<QByteArray> firstHashes;
+ QString firstMovie;
+ for(const auto& rate:rates){
+  FightView view;view.set_roster(player::fight_roster(doc));
+  FightMovieSettings s;s.num=rate.num;s.den=rate.den;
+  FightMovieReport rep;
+  const auto file=out.absoluteFilePath(QString("fight-%1fps.mp4").arg(rate.name));
+  const auto error=export_fight_movie(view,replay,file,s,rep);
+  check(error.isEmpty()&&rep.every_frame_decoded&&rep.timestamps_exact&&rep.audio_in_sync&&rep.hits>0&&rep.slow_frames>0,
+        QStringLiteral("%1 fps: %2 %3").arg(rate.name,rep.summary(),error));
+  if(rate.num==24000){
+   firstHashes=rep.frame_hashes;firstMovie=file;
+   // Re-render: identical source frames.
+   FightView again;again.set_roster(player::fight_roster(doc));FightMovieReport rep2;
+   const auto e2=export_fight_movie(again,replay,out.absoluteFilePath("fight-23.976fps-rerender.mp4"),s,rep2);
+   check(e2.isEmpty()&&rep2.frame_hashes==rep.frame_hashes,QStringLiteral("re-render gives identical frames (%1)").arg(rep2.frame_hashes.size()));
+  }
+ }
+ // Movie Studio: import the 23.976 fps replay movie as a take.
+ const auto imported=cinema::import_movie(doc,firstMovie);
+ check(imported.isEmpty(),"imported into Movie Studio "+imported);
+ check(doc.save(),"saved with the take");
+ const auto path=doc.path();doc.close();
+ check(doc.open(path,false),"reopened");
+ fighting::Replay reopened;
+ check(loadReplay(reopened)&&QByteArray::fromStdString(fighting::to_text(reopened))==before,"replay unchanged after export and reopen");
+ {
+  FightView view;view.set_roster(player::fight_roster(doc));FightMovieSettings s;FightMovieReport rep;
+  const auto e=export_fight_movie(view,reopened,out.absoluteFilePath("fight-23.976fps-reopened.mp4"),s,rep);
+  check(e.isEmpty()&&rep.frame_hashes==firstHashes,"after reopen: same frames as the first export");
+ }
+ int takes=0;for(const auto& a:doc.session().assets().records())takes+=QString::fromStdString(a.relative_source).startsWith("Assets/Cinema/");
+ check(takes>=1,QStringLiteral("Movie Studio takes after reopen: %1").arg(takes));
+ log<<(failures?"FIGHT MOVIE CHECK FAILED ":"FIGHT MOVIE CHECK PASSED ")<<failures<<Qt::endl;
+ return failures?5:0;
 }
 }
