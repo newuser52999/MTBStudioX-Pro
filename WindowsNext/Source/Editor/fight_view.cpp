@@ -79,6 +79,17 @@ void FightView::apply_settings(const QJsonObject& o){
    const double bit=b.value(action_names[a]).toDouble(0);if(single_bit(bit))padButtons_[p][a]=std::uint32_t(bit);
   }
  }
+ // Review: saved keys may clash (one edited by hand, or an old default). The
+ // first binding keeps a key; a later one goes back to its default when that
+ // is free, otherwise to any unused key.
+ std::set<int> used;
+ for(int p=0;p<2;++p)for(int a=0;a<ActionCount;++a){
+  int& k=keys_[p][a];
+  if(!used.count(k)){used.insert(k);continue;}
+  int pick=default_keys[p][a];
+  if(used.count(pick))for(int c=Qt::Key_0;c<=Qt::Key_Z;++c)if(!used.count(c)&&!reserved_key(c)){pick=c;break;}
+  k=pick;used.insert(k);
+ }
  update();
 }
 
@@ -135,7 +146,7 @@ bool FightView::load_replay(const fighting::Replay& r){
  if(a<0||b<0)return false;
  pick_={{a,b}};
  for(std::size_t i=0;i<arenas().size();++i)if(arenas()[i].id.toStdString()==r.arena)arena_=int(i);
- cpuLevel_=r.cpu[1];
+ set_cpu(r.cpu[1]); // -1: two players (HUD shows no CPU label)
  source_=r;playback_=0;playing_back_=true;stop();
  if(!fighting::start_bout(bout_,r.config,r.rules))return false;
  screen_=Screen::Bout;
@@ -182,7 +193,8 @@ void FightView::menu_key(int key){
   const int items=2*ActionCount+1;
   if(remapping_>=0){
    if(key==Qt::Key_Escape||key==Qt::Key_Backspace){remapping_=-1;break;}          // cancel
-   if(reserved_key(key)||!real_key(key)){Q_EMIT status_changed(tr("That key is used by the menus; choose another."));break;}
+   if(reserved_key(key)){Q_EMIT status_changed(tr("That key is used by the menus; choose another."));break;}
+   if(!real_key(key)){Q_EMIT status_changed(tr("That key can't be used for fighting; choose a letter, digit, arrow or other plain key."));break;}
    auto& slot=keys_[std::size_t(remapping_/ActionCount)][std::size_t(remapping_%ActionCount)];
    // A key already bound elsewhere swaps with this action, so none is lost.
    for(auto& pl:keys_)for(auto& k:pl)if(k==key&&&k!=&slot)k=slot;

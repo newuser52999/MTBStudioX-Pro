@@ -10,7 +10,7 @@
 #include <vector>
 
 namespace mtb::editor {
-struct FightMovieSettings { int num=24000,den=1001; QSize size{640,360}; double slow=0.25,slow_seconds=1.5; bool audio=true; };
+struct FightMovieSettings { int num=24000,den=1001; QSize size{640,360}; double slow=0.25,slow_seconds=1.5; bool audio=true;};
 struct FightMovieReport {
  int frames=0,full_frames=0,slow_frames=0,hits=0;
  double duration=0,min_psnr=0,max_audio_offset_ms=0,export_ms=0,verify_ms=0;

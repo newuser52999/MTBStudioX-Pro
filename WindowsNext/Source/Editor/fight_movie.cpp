@@ -20,33 +20,46 @@ struct Plan { std::vector<std::size_t> step; std::vector<bool> slow; std::vector
 // floor(k * den * 100 / num); the slow shot spreads the last slow_seconds
 // before the final K.O. over 1/slow as long.
 Plan plan(const fighting::Replay& r,const FightMovieSettings& s,std::size_t& koStep,std::vector<std::size_t>& hits){
+ // Steps per second from the replay's own dt (review: not always 100).
+ const std::uint64_t sps=std::max<std::uint64_t>(1,std::uint64_t(std::llround(1.0/r.config.dt)));
+ const double dt=1.0/double(sps);
  fighting::BoutState b;fighting::start_bout(b,r.config,r.rules);
- koStep=r.steps.size();hits.clear();
+ koStep=0;hits.clear();
+ std::size_t lastRoundStart=0,lastRoundHit=0;bool endedByKo=false;
  for(std::size_t i=0;i<r.steps.size();++i){
-  const auto before=b.phase;
+  const auto before=b.phase;const auto round=b.round;
   fighting::step_bout(b,r.steps[i].pads,r.config);
-  if(b.phase==fighting::BoutPhase::Fighting||before==fighting::BoutPhase::Fighting)
-   for(unsigned t=1;t<=2;++t)if(b.match.stage.match().last_hit(t).landed&&before==fighting::BoutPhase::Fighting)hits.push_back(i+1);
-  if(before==fighting::BoutPhase::Fighting&&b.phase==fighting::BoutPhase::RoundOver&&b.round_end==fighting::RoundEnd::KnockOut)koStep=i+1;
+  if(b.round!=round){lastRoundStart=i+1;lastRoundHit=0;}
+  if(before==fighting::BoutPhase::Fighting)
+   for(unsigned t=1;t<=2;++t)if(b.match.stage.match().last_hit(t).landed){hits.push_back(i+1);lastRoundHit=i+1;}
+  if(before==fighting::BoutPhase::Fighting&&b.phase==fighting::BoutPhase::RoundOver){koStep=i+1;endedByKo=b.round_end==fighting::RoundEnd::KnockOut;}
  }
+ // Slow motion shows how the bout ended: the last round's K.O., or its last
+ // hit when it went to time; nothing when the last round had no hit at all.
+ std::size_t focus=endedByKo&&koStep>=lastRoundStart?koStep:lastRoundHit;
  Plan p;
  const std::size_t total=r.steps.size();
- const auto full=std::size_t((std::uint64_t(total)*std::uint64_t(s.num)+std::uint64_t(s.den)*100-1)/(std::uint64_t(s.den)*100));
- for(std::size_t k=0;k<full;++k){p.step.push_back(std::min<std::size_t>(total,std::size_t(std::uint64_t(k)*s.den*100/s.num)));p.slow.push_back(false);}
- const std::size_t span=std::size_t(s.slow_seconds*100),start=koStep>span?koStep-span:0;
- // Half a second past the K.O. (at slow speed) so the finishing hit is seen
- // and heard: a beep at the very last instant would be cut off.
- const std::size_t end=std::min(total,koStep+std::size_t(50*s.slow));
- const double slowDuration=double(end-start)*0.01/s.slow;
- const auto slowFrames=std::size_t(std::ceil(slowDuration*s.num/s.den));
- for(std::size_t j=0;j<slowFrames;++j){
-  const double t=double(j)*s.den/s.num*s.slow; // seconds of sim after start
-  p.step.push_back(std::min(end,start+std::size_t(std::floor(t*100+1e-9))));p.slow.push_back(true);
+ const auto full=std::size_t((std::uint64_t(total)*std::uint64_t(s.num)+std::uint64_t(s.den)*sps-1)/(std::uint64_t(s.den)*sps));
+ for(std::size_t k=0;k<full;++k){p.step.push_back(std::min<std::size_t>(total,std::size_t(std::uint64_t(k)*s.den*sps/s.num)));p.slow.push_back(false);}
+ std::size_t start=0,end=0;
+ if(focus){
+  const std::size_t span=std::size_t(s.slow_seconds*double(sps));
+  start=focus>span?focus-span:0;
+  // Half a second past the finishing moment (at slow speed) so it is seen
+  // and heard: a beep at the very last instant would be cut off.
+  end=std::min(total,focus+std::size_t(0.5*double(sps)*s.slow));
+  const double slowDuration=double(end-start)*dt/s.slow;
+  const auto slowFrames=std::size_t(std::ceil(slowDuration*s.num/s.den));
+  for(std::size_t j=0;j<slowFrames;++j){
+   const double t=double(j)*s.den/s.num*s.slow; // seconds of sim after start
+   p.step.push_back(std::min(end,start+std::size_t(std::floor(t*double(sps)+1e-9))));p.slow.push_back(true);
+  }
  }
+ koStep=focus;
  const double fullDuration=double(full)*s.den/s.num;
  for(auto h:hits){
-  p.hit_times.push_back(double(h)*0.01);
-  if(h>start&&h<=end)p.hit_times.push_back(fullDuration+double(h-start)*0.01/s.slow);
+  p.hit_times.push_back(double(h)*dt);
+  if(focus&&h>=start&&h<=end)p.hit_times.push_back(fullDuration+double(h-start)*dt/s.slow);
  }
  return p;
 }
@@ -82,7 +95,7 @@ QString FightMovieReport::summary()const{
 QString export_fight_movie(FightView& view,const fighting::Replay& replay,const QString& output,
                            const FightMovieSettings& s,FightMovieReport& rep){
  rep={};
- if(s.num<=0||s.den<=0||s.slow<=0||s.slow>1||s.size.width()%2||s.size.height()%2)return QObject::tr("Invalid movie settings.");
+ if(s.num<=0||s.den<=0||!(s.slow>0&&s.slow<=1)||!(s.slow_seconds>0&&s.slow_seconds<=60)||s.size.width()%2||s.size.height()%2)return QObject::tr("Invalid movie settings.");
  std::size_t ko=0;std::vector<std::size_t> hits;
  const auto p=plan(replay,s,ko,hits);
  if(p.step.empty())return QObject::tr("The replay is empty.");
@@ -101,13 +114,15 @@ QString export_fight_movie(FightView& view,const fighting::Replay& replay,const 
  rep.frames=int(p.step.size());
  for(bool sl:p.slow)(sl?rep.slow_frames:rep.full_frames)++;
  rep.duration=double(rep.frames)*s.den/s.num;
+ struct Caption{FightView& v;~Caption(){v.set_caption({});}} clearCaption{view}; // also on errors
  rep.hits=int(p.hit_times.size());
  QTemporaryDir work(QFileInfo(output).absoluteDir().filePath("fightmovie-XXXXXX"));
  if(!work.isValid())return work.errorString();
  cinema::RenderInfo info;info.rate_num=s.num;info.rate_den=s.den;
  if(s.audio){info.audio=work.filePath("hits.wav");if(!write_wav(info.audio,rep.duration,p.hit_times))return QObject::tr("Cannot write the hit-sound track.");}
  QElapsedTimer clock;clock.start();
- auto source=[&](int k){const auto img=render(k);if(int(rep.frame_hashes.size())==k)rep.frame_hashes.push_back(QCryptographicHash::hash(QByteArrayView(img.constBits(),img.sizeInBytes()),QCryptographicHash::Sha256));return img;};
+ auto source=[&](int k){
+  const auto img=render(k);if(int(rep.frame_hashes.size())==k)rep.frame_hashes.push_back(QCryptographicHash::hash(QByteArrayView(img.constBits(),img.sizeInBytes()),QCryptographicHash::Sha256));return img;};
  auto error=cinema::encode_frames(output,s.size,rep.frames,source,info,[](int,const QString&){});
  rep.export_ms=double(clock.elapsed());rep.codec=info.codec;
  if(!error.isEmpty())return error;
@@ -136,6 +151,9 @@ QString export_fight_movie(FightView& view,const fighting::Replay& replay,const 
   dec.start(cinema::media_tool("ffmpeg"),{"-v","error","-i",output,"-map","0:v:0","-f","rawvideo","-pix_fmt","rgb24","pipe:1"});
   if(!dec.waitForStarted())return QObject::tr("Could not start the decoder.");
   const qsizetype frameBytes=qsizetype(s.size.width())*s.size.height()*3;
+  // Known limit (review): PSNR against each frame's own source can't see a
+  // swap of two near-identical neighbours; frame count and exact timestamps
+  // catch drops and repeats, and frames reach the encoder strictly in order.
   QByteArray buf;int k=0;double worst=99;bool hashesMatch=true;
   current=0;
   while(k<rep.frames){
@@ -154,16 +172,18 @@ QString export_fight_movie(FightView& view,const fighting::Replay& replay,const 
  if(s.audio){
   QProcess dec;
   dec.start(cinema::media_tool("ffmpeg"),{"-v","error","-i",output,"-map","0:a:0","-f","s16le","-ac","1","-ar","48000","pipe:1"});
-  dec.waitForFinished(120000);
+  if(!dec.waitForFinished(120000)||dec.exitStatus()!=QProcess::NormalExit||dec.exitCode())return QObject::tr("Could not decode the audio track.");
   const auto pcm=dec.readAllStandardOutput();
   const auto* x=reinterpret_cast<const qint16*>(pcm.constData());const auto n=pcm.size()/2;
   std::vector<double> onsets;qsizetype quiet=4800;
+  // A new onset needs 50 ms of quiet after a 30 ms beep: beeps that start
+  // less than 80 ms apart are one onset, on both sides of the comparison.
   for(qsizetype i=0;i<n;++i){if(std::abs(x[i])>8000){if(quiet>=2400)onsets.push_back(double(i)/48000);quiet=0;}else ++quiet;}
-  double worst=0;bool ok=!p.hit_times.empty();
+  double worst=0;
   std::vector<double> expected=p.hit_times;std::sort(expected.begin(),expected.end());
-  // Hits closer than 50 ms merge into one onset.
-  std::vector<double> merged;for(double t:expected)if(merged.empty()||t-merged.back()>=0.05)merged.push_back(t);
-  ok=ok&&onsets.size()==merged.size();
+  std::vector<double> merged;double lastStart=-1;
+  for(double t:expected){if(lastStart<0||t-lastStart>=0.08)merged.push_back(t);lastStart=t;}
+  bool ok=onsets.size()==merged.size(); // no hits: silence expected and found
   for(std::size_t i=0;ok&&i<merged.size();++i)worst=std::max(worst,std::abs(onsets[i]-merged[i])*1000);
   rep.max_audio_offset_ms=worst;
   // Within one frame, and every beep (30 ms) fits before the end.

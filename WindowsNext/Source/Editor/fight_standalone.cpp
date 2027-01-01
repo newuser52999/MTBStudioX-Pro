@@ -11,6 +11,7 @@
 #include <QCryptographicHash>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <cmath>
 #include "../Core/sdl_gamepads.hpp"
 #include <QApplication>
 #include <QCoreApplication>
@@ -150,8 +151,32 @@ int fight_movie_check(const QString& project,const QString& folder){
    check(e2.isEmpty()&&rep2.frame_hashes==rep.frame_hashes,QStringLiteral("re-render gives identical frames (%1)").arg(rep2.frame_hashes.size()));
   }
  }
+ // Review corrections (each reproduced before its fix).
+ {
+  // A two-player replay is labelled as such (not "CPU -1").
+  fighting::Replay two=replay;two.cpu[1]=-1;
+  FightView v;v.set_roster(player::fight_roster(doc));
+  check(v.load_replay(two)&&v.versus()&&v.cpu()==-1,"two-player replay plays back as two players (no CPU label)");
+  // An idle drawn bout: no hits, no K.O.: audio check passes, no slow segment.
+  fighting::Replay idle;idle.bout=true;idle.rules.round_seconds=1;idle.rules.intro_steps=10;idle.rules.outro_steps=10;idle.rules.max_rounds=3;
+  idle.fighter[0]=replay.fighter[0];idle.fighter[1]=replay.fighter[1];idle.arena=replay.arena;
+  {fighting::BoutState b;fighting::start_bout(b,idle.config,idle.rules);input::GamepadState z;z.connected=true;while(fighting::record_bout_step(b,idle,{z,z})){}}
+  FightView vi;vi.set_roster(player::fight_roster(doc));FightMovieSettings si;FightMovieReport ri;
+  const auto ei=export_fight_movie(vi,idle,out.absoluteFilePath("fight-drawn.mp4"),si,ri);
+  check(ei.isEmpty()&&ri.hits==0&&ri.slow_frames==0&&ri.audio_in_sync&&ri.every_frame_decoded&&ri.timestamps_exact,"drawn bout without hits: "+ri.summary()+" "+ei);
+  // dt = 0.02: the movie lasts as long as the simulated bout.
+  fighting::Replay slowdt=idle;slowdt.steps.clear();slowdt.config.dt=0.02;
+  {fighting::BoutState b;fighting::start_bout(b,slowdt.config,slowdt.rules);input::GamepadState z;z.connected=true;while(fighting::record_bout_step(b,slowdt,{z,z})){}}
+  const double simSeconds=double(slowdt.steps.size())*slowdt.config.dt;
+  FightView vd;vd.set_roster(player::fight_roster(doc));FightMovieReport rd;
+  const auto ed=export_fight_movie(vd,slowdt,out.absoluteFilePath("fight-dt002.mp4"),si,rd);
+  check(ed.isEmpty()&&std::abs(rd.duration-simSeconds)<=double(si.den)/si.num,QStringLiteral("dt 0.02: movie %1 s for %2 s simulated").arg(rd.duration).arg(simSeconds));
+ }
  // Movie Studio: import the 23.976 fps replay movie as a take.
+ auto countTakes=[&]{int n=0;for(const auto& a:doc.session().assets().records())n+=QString::fromStdString(a.relative_source).startsWith("Assets/Cinema/");return n;};
+ const int takesBefore=countTakes();
  const auto imported=cinema::import_movie(doc,firstMovie);
+ check(imported.isEmpty()&&countTakes()==takesBefore+1,QStringLiteral("import adds one Movie Studio take (%1 -> %2)").arg(takesBefore).arg(countTakes()));
  check(imported.isEmpty(),"imported into Movie Studio "+imported);
  check(doc.save(),"saved with the take");
  const auto path=doc.path();doc.close();

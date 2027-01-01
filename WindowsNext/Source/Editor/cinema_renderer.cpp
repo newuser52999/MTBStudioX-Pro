@@ -1,4 +1,5 @@
 #include "cinema_renderer.hpp"
+#include <numeric>
 #include "cinema_outfit.hpp"
 #include <QCoreApplication>
 #include <QDir>
@@ -327,12 +328,12 @@ QString encode_attempt(const QString& encoder,const QString& probe,const QString
  if(!process.readAllStandardError().trimmed().isEmpty())
   return abort(QObject::tr("The decoder reported a damaged video stream."),true);
  const auto streams=QJsonDocument::fromJson(process.readAllStandardOutput()).object()["streams"].toArray();
- if(streams.size()!=(info.audio.isEmpty()?1:2))return abort(QObject::tr("Expected a single video stream."),true);
+ if(streams.size()!=(info.audio.isEmpty()?1:2))return abort(info.audio.isEmpty()?QObject::tr("Expected a single video stream."):QObject::tr("Expected one video and one audio stream."),true);
  QJsonObject video;
  for(const auto& st:streams)if(st.toObject()["codec_type"]=="video")video=st.toObject();
  if(video["codec_name"]!="h264"||video["width"].toInt()!=size.width()||
     video["height"].toInt()!=size.height()||video["pix_fmt"]!="yuv420p"||
-    video["nb_read_frames"].toString().toInt()!=frames||video["avg_frame_rate"]!=QString("%1/%2").arg(info.rate_num).arg(info.rate_den))
+    video["nb_read_frames"].toString().toInt()!=frames||video["avg_frame_rate"]!=QString("%1/%2").arg(info.rate_num/std::gcd(info.rate_num,info.rate_den)).arg(info.rate_den/std::gcd(info.rate_num,info.rate_den)))
   return abort(QObject::tr("The decoded video does not match the requested film."),true);
  return {};
 }

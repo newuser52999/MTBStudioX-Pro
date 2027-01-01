@@ -89,5 +89,14 @@ int main(){
   std::size_t k=0;while(record_bout_step(e,big,{idle,idle}))++k;
   assert(big.steps.size()==max_replay_steps);Replay back;assert(from_text(to_text(big),back));
  }
+ // Second review: a blocked hit gives a short block stun, not a full hitstun.
+ {
+  BoutRules r;r.intro_steps=0;BoutState b;assert(start_bout(b,c,r));
+  while(b.match.positions[1].x-b.match.positions[0].x>70)step_bout(b,{pad(1,0),idle},c);
+  const auto guard=pad(0,std::uint32_t(preview_buttons::guard));
+  step_bout(b,{pad(0,std::uint32_t(preview_buttons::attack)),guard},c);
+  unsigned i=0;while(b.reaction[1].kind==Reaction::None&&i++<40)step_bout(b,{idle,guard},c);
+  assert(b.reaction[1].kind==Reaction::Blockstun&&b.reaction[1].left<r.hitstun_steps);
+ }
  std::puts("fighting_bout ok");
 }

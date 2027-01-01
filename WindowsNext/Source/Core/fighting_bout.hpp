@@ -27,7 +27,7 @@ inline bool valid_rules(const BoutRules& r){
         r.round_seconds<=999&&r.intro_steps<=1000&&r.outro_steps<=1000&&r.hitstun_steps<=600&&r.down_steps<=600&&r.rise_steps<=600;
 }
 
-enum class Reaction : unsigned { None, Hitstun, Down, Rising };
+enum class Reaction : unsigned { None, Hitstun, Down, Rising, Blockstun }; // Blockstun: hitstun_steps / 3 after a guarded hit
 enum class BoutPhase : unsigned { Intro, Fighting, RoundOver, Finished };
 enum class RoundEnd : unsigned { None, KnockOut, TimeOut, Draw };
 
@@ -66,6 +66,11 @@ namespace bout_detail {
 inline void react(BoutState& b,unsigned victim,const HitReport& hit){
  auto& r=b.reaction[victim];
  b.match.stage.match().interrupt(victim+1); // a stunned fighter can't finish its move
+ const auto* h=b.match.stage.match().roster().active_health(victim+1);
+ if(h&&h->blocking&&!hit.knocked_out){ // guarded: short block stun, never a knockdown
+  if(r.kind==Reaction::None||r.kind==Reaction::Blockstun)r={Reaction::Blockstun,std::max(1u,b.rules.hitstun_steps/3)};
+  return;
+ }
  if(hit.knocked_out||hit.damage>=b.rules.knockdown_damage)r={Reaction::Down,b.rules.down_steps};
  else if(r.kind!=Reaction::Down&&r.kind!=Reaction::Rising)r={Reaction::Hitstun,b.rules.hitstun_steps};
 }
@@ -114,7 +119,11 @@ inline bool step_bout(BoutState& b,std::array<input::GamepadState,2> pads,const 
   return true;
  }
  // Fighting. Fighters in a reaction can't act.
- for(unsigned i=0;i<2;++i)if(b.reaction[i].kind!=Reaction::None){const bool connected=pads[i].connected;pads[i]={};pads[i].connected=connected;}
+ for(unsigned i=0;i<2;++i)if(b.reaction[i].kind!=Reaction::None){
+  const bool connected=pads[i].connected;
+  const auto keep=b.reaction[i].kind==Reaction::Blockstun?pads[i].buttons&std::uint32_t(preview_buttons::guard):0u; // still guarding
+  pads[i]={};pads[i].connected=connected;pads[i].buttons=keep;
+ }
  if(!step_match(b.match,pads,c)&&fighting(b.match))return false;
  ++b.round_steps;
  tick_reactions(b);
@@ -136,6 +145,8 @@ inline std::uint64_t bout_hash(BoutState& b){
  mix(unsigned(b.phase));mix(b.round);mix(b.phase_left);mix(b.wins[0]);mix(b.wins[1]);mix(b.round_winner);
  mix(unsigned(b.round_end));mix(b.bout_winner);mix(b.round_steps);mix(b.steps);
  for(const auto& r:b.reaction){mix(unsigned(r.kind));mix(r.left);}
+ const auto& u=b.rules; // rules travel in the replay header; hash them too
+ for(unsigned v:{u.round_seconds,u.rounds_to_win,u.max_rounds,u.intro_steps,u.outro_steps,u.hitstun_steps,u.knockdown_damage,u.down_steps,u.rise_steps})mix(v);
  return h;
 }
 }

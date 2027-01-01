@@ -33,6 +33,7 @@ public:
  void apply_settings(const QJsonObject& o);
  void set_cpu(int level); // -1: player 2 is human; 0..3 CPU strength
  int cpu()const{return versus_?-1:cpuLevel_;}
+ bool versus()const{return versus_;}
  void set_seed(std::uint64_t seed){seed_=seed;}
  // Opens the title screen and starts the real-time clock.
  void open();

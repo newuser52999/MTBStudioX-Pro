@@ -7,6 +7,9 @@
 #include "play_test.hpp"
 #include "player_sprite.hpp"
 #include "fight_view.hpp"
+#include "fight_movie.hpp"
+#include "cinema_project.hpp"
+#include <tuple>
 #include <QSaveFile>
 #include <QCryptographicHash>
 #include <functional>
@@ -564,7 +567,7 @@ class StageWorkspace final : public Workspace {
  NativeViewport* native_;QStackedWidget* views_;QCheckBox* dx12_;
  PlayTestView* play_;QPushButton* play_button_;
  QComboBox* player_;QPushButton* refresh_player_;
- FightView* fight_=nullptr;QPushButton* fight_button_=nullptr;QComboBox* opponent_=nullptr;
+ FightView* fight_=nullptr;QPushButton* fight_button_=nullptr;QComboBox* opponent_=nullptr;QComboBox* movie_rate_=nullptr;
  bool playing_=false; // play view shown (the timer may be paused by the self-test)
 public:
  StageWorkspace(EditorDocument* doc,QWidget* parent):Workspace(doc,Studio::Stage,parent){
@@ -676,6 +679,17 @@ public:
   fight_button_->setObjectName("FightButton");
   fight_button_->setToolTip(tr("Enter starts a round. P1: A/D, W, S, F attack, G guard. P2: arrows, K, L. R rematch, Esc stops."));
   side->addWidget(new QLabel(tr("Fight opponent")));side->addWidget(opponent_);side->addWidget(fight_button_);
+  // B5: the last recorded bout as a replay movie (full speed + slow-motion
+  // finish, verified frame by frame), added to Movie Studio as a take.
+  movie_rate_=new QComboBox;movie_rate_->setObjectName("ReplayMovieRate");
+  for(auto [label,num,den]:{std::tuple{"23.976 fps",24000,1001},{"24 fps",24,1},{"29.97 fps",30000,1001},{"30 fps",30,1},{"60 fps",60,1}})
+   movie_rate_->addItem(tr(label),QPoint(num,den));
+  auto* movie=button(tr("🎬 Export replay movie"),this,[this]{
+   const auto error=export_replay_movie();
+   Q_EMIT doc_->message(error.isEmpty()?tr("Replay movie exported, verified and added to Movie Studio."):error);
+  });
+  movie->setObjectName("ReplayMovieButton");
+  side->addWidget(movie_rate_);side->addWidget(movie);
   auto* panel=new QWidget;panel->setLayout(side);panel->setFixedWidth(340);
   layout->addWidget(panel);layout->addWidget(views_,1);
   connect(view_,&StageView::object_clicked,this,[this](std::uint64_t id){
@@ -724,6 +738,24 @@ public:
   fight_button_->setText(tr("■ Stop fight test"));play_button_->setEnabled(false);
   playing_=true;sync_player();
   return true;
+ }
+ QString export_replay_movie(){
+  const auto file=doc_->state().value("lastReplay").toObject().value("file").toString();
+  if(file.isEmpty()||!file.startsWith("Assets/Replays/")||file.contains(".."))return tr("Play a bout in the fight test first.");
+  QFile in(QDir(doc_->folder()).absoluteFilePath(file));
+  fighting::Replay replay;
+  if(!in.open(QIODevice::ReadOnly)||in.size()>64ll*1024*1024||!fighting::from_text(in.readAll().toStdString(),replay)||!replay.bout)
+   return tr("The last replay can't be read.");
+  FightView view;view.set_roster(player::fight_roster(*doc_));
+  FightMovieSettings settings;const auto rate=movie_rate_->currentData().toPoint();settings.num=rate.x();settings.den=rate.y();
+  QDir root(doc_->folder());root.mkpath("Assets/Movies");
+  const auto out=root.absoluteFilePath(QStringLiteral("Assets/Movies/%1-%2.mp4").arg(QFileInfo(file).completeBaseName()).arg(movie_rate_->currentText().remove(' ').replace('.','_')));
+  FightMovieReport report;
+  const auto error=export_fight_movie(view,replay,out,settings,report);
+  if(!error.isEmpty())return error;
+  if(!report.every_frame_decoded||!report.timestamps_exact||!report.audio_in_sync)return tr("Replay movie failed verification: %1").arg(report.summary());
+  const auto imported=cinema::import_movie(*doc_,out);
+  return imported.isEmpty()?QString():imported;
  }
  // Saves the finished round's replay under Assets/Replays (never overwrites).
  QString store_replay(){
@@ -1104,6 +1136,22 @@ public:
    store_replay();
    if(!QFileInfo::exists(out.absoluteFilePath(stored)))return fail("deleted replay file not rewritten");
    if(doc_->undo_stack()->count()!=undo)return fail("rewriting a deleted replay added an undo entry");
+  }
+  // B5 from the editor: the Export replay movie button makes a verified movie and a Movie Studio take.
+  {
+   int takes=0;for(const auto& a:doc_->session().assets().records())takes+=QString::fromStdString(a.relative_source).startsWith("Assets/Cinema/");
+   movie_rate_->setCurrentIndex(0);
+   QElapsedTimer t;t.start();
+   const auto error=export_replay_movie();
+   int after=0;for(const auto& a:doc_->session().assets().records())after+=QString::fromStdString(a.relative_source).startsWith("Assets/Cinema/");
+   if(!error.isEmpty()||after!=takes+1)return fail("Export replay movie: "+error);
+   log+=QStringLiteral("Stage: replay movie button ok - 23.976 fps, verified, Movie Studio take added, %1 ms\n").arg(t.elapsed());
+  }
+  // Clashing keys in saved settings are resolved (review): P1 attack on K clashes with P2 attack.
+  {
+   FightView v;QJsonObject c{{"p1",QJsonObject{{"attack",int(Qt::Key_K)}}}};
+   v.apply_settings(QJsonObject{{"controls",c}});
+   if(v.key_for(1,FightView::Attack)!=Qt::Key_K||v.key_for(2,FightView::Attack)==Qt::Key_K)return fail("clashing saved keys not resolved");
   }
   // Remap P1 attack to J through the Controls screen.
   key(Qt::Key_Down);key(Qt::Key_Return);    // Results: Title
