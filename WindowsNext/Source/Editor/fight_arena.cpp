@@ -8,7 +8,14 @@
 #include <cmath>
 
 namespace mtb::editor::arena {
-double camera_for(double mid){return std::clamp((mid-320)*1.5,-camera_limit,camera_limit);}
+View view_for(double c1,double c2){
+ View v;
+ v.width=std::clamp(std::abs(c1-c2)+160,min_window,arena_units);
+ v.left=std::clamp((c1+c2)/2-v.width/2,0.0,arena_units-v.width);
+ v.zoom=arena_units/v.width;v.camera=px_per_unit*v.left;
+ return v;
+}
+double to_view_x(double x,const View& v,double viewWidth){return (x-v.left)*v.zoom*viewWidth/arena_units;}
 
 namespace {
 QColor mixc(QColor a,QColor b,double t){return QColor::fromRgbF(a.redF()+(b.redF()-a.redF())*t,a.greenF()+(b.greenF()-a.greenF())*t,a.blueF()+(b.blueF()-a.blueF())*t,1);}
@@ -16,7 +23,7 @@ struct Layer { QImage image; double depth,y; };
 // A layer wide enough for the parallax travel at its depth, left edge placed so
 // both camera limits are covered.
 Layer blank(double depth,double y,int height){
- const int width=int(std::ceil(logical_width+2*camera_limit*depth))+16;
+ const int width=int(std::ceil(logical_width+2*480*depth))+16;
  QImage img(width,height,QImage::Format_ARGB32_Premultiplied);img.fill(Qt::transparent);
  return {img,depth,y};
 }
@@ -87,8 +94,9 @@ bool generate(const QString& folder,stage::StageConfig& out,QString& error){
  for(std::size_t i=0;i<64;++i){
   const auto file=dir.absoluteFilePath(QStringLiteral("layer-%1.png").arg(int(i),2,10,QChar('0')));
   if(!layers[i].image.save(file,"PNG")){error=QObject::tr("Cannot write %1").arg(file);return false;}
-  // Left edge so the camera limits are covered: offset = -camera_limit*depth - 8.
-  c.layers[i]={file.toStdWString(),layers[i].depth,-camera_limit*layers[i].depth-8,layers[i].y,true};
+  // x <= 0 and x + width >= 1920 (see fight_arena.hpp); the extra width
+  // keeps the art from ending exactly at the view edge.
+  c.layers[i]={file.toStdWString(),layers[i].depth,-480*layers[i].depth-8,layers[i].y,true};
  }
  if(!stage::valid_config(c)){error=QObject::tr("The arena layer settings are not valid.");return false;}
  out=c;return true;

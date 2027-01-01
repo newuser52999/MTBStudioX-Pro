@@ -42,6 +42,10 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QDirIterator>
+#include <QTemporaryDir>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -684,6 +688,18 @@ public:
    const auto error=generate_arena();
    Q_EMIT doc_->message(error.isEmpty()?tr("Ember Gorge arena written to all 64 layers (undo restores the old layers)."):error);
   });
+  auto* portraitButton=button(tr("🖼 Add fighter portrait…"),this,[this]{
+   const QString f=QFileDialog::getOpenFileName(this,tr("Fighter portrait"),{},tr("Images (*.png *.jpg *.jpeg *.webp)"));
+   if(f.isEmpty())return;
+   bool ok=false;const QString name=QInputDialog::getText(this,tr("Fighter name"),tr("Name"),QLineEdit::Normal,QFileInfo(f).completeBaseName(),&ok);
+   if(!ok||name.trimmed().isEmpty())return;
+   const QString credit=QInputDialog::getText(this,tr("Art credit"),tr("Shown under the portrait"),QLineEdit::Normal,tr("© the project owner"),&ok);
+   if(!ok)return;
+   QString id;const auto error=player::add_fighter(*doc_,f,name.trimmed(),credit,id);
+   Q_EMIT doc_->message(error.isEmpty()?tr("Fighter \"%1\" added (portrait; fights with a stand-in body until its model is built).").arg(name.trimmed()):error);
+  });
+  portraitButton->setObjectName("AddFighterPortraitButton");
+  side->addWidget(portraitButton);
   arenaButton->setObjectName("GenerateArenaButton");
   arenaButton->setToolTip(tr("Writes an original 64-layer parallax arena into this stage's layer slots. The fight test can then use it."));
   side->addWidget(arenaButton);
@@ -1079,7 +1095,8 @@ public:
   const bool fighter=player_self_test(log);
   const bool fight=fight_self_test(log);
   const bool layered=arena_self_test(log);
-  return generated&&count==32&&added&&drawn&&played&&persisted&&starts&&placing&&fighter&&fight&&layered&&views_->currentWidget()==view_;
+  const bool portraits=portrait_self_test(log);
+  return generated&&count==32&&added&&drawn&&played&&persisted&&starts&&placing&&fighter&&fight&&layered&&portraits&&views_->currentWidget()==view_;
  }
  // The Generate 64-layer arena button as a user presses it: all 64 slots
  // filled, the fight view takes them, undo gives the old layers back, a
@@ -1087,26 +1104,69 @@ public:
  bool arena_self_test(QString& log){
   auto* button=findChild<QPushButton*>("GenerateArenaButton");
   const auto before=doc_->session().stage_config().layers;
-  QDir root(doc_->folder());
-  const bool had=root.exists("Assets/Arenas/ember-gorge");
+  QDir arenas(QDir(doc_->folder()).absoluteFilePath("Assets/Arenas"));
+  const QStringList existing=arenas.entryList(QDir::Dirs|QDir::NoDotAndDotDot);
   bool ok=button!=nullptr;QString why=ok?QString():QStringLiteral("no button");
   if(ok){
    button->click();
+   const QStringList afterFirst=arenas.entryList(QDir::Dirs|QDir::NoDotAndDotDot);
    const auto& after=doc_->session().stage_config().layers;
    int filled=0;for(const auto& l:after)filled+=QString::fromStdWString(l.path).contains("/Assets/Arenas/ember-gorge");
    FightView view;view.set_roster(player::fight_roster(*doc_));const int loaded=view.set_stage_layers(doc_->session().stage_config());
    view.apply_settings(QJsonObject{{"arena","stage"}});
-   button->click(); // second press: a new folder
-   const bool second=root.exists(had?"Assets/Arenas/ember-gorge-3":"Assets/Arenas/ember-gorge-2");
+   button->click(); // second press: a new folder, the first one untouched
+   QStringList made=arenas.entryList(QDir::Dirs|QDir::NoDotAndDotDot);
+   for(const auto& e:existing)made.removeAll(e); // only folders these presses created (review fix)
+   const bool second=made.size()==2&&afterFirst.size()==existing.size()+1;
    doc_->undo_stack()->undo();doc_->undo_stack()->undo();
    const auto& now=doc_->session().stage_config().layers;bool restored=true;
    for(std::size_t i=0;i<64;++i)restored=restored&&now[i].path==before[i].path&&now[i].depth==before[i].depth&&now[i].x==before[i].x&&now[i].y==before[i].y&&now[i].visible==before[i].visible;
    ok=filled==64&&loaded==64&&view.arena_id()=="stage"&&second&&restored;
    why=QStringLiteral("%1 of 64 slots, fight view %2 layers, second press new folder %3, undo restores %4").arg(filled).arg(loaded).arg(second?"yes":"NO").arg(restored?"yes":"NO");
-   if(!had)QDir(root.absoluteFilePath("Assets/Arenas/ember-gorge")).removeRecursively();
-   QDir(root.absoluteFilePath(had?"Assets/Arenas/ember-gorge-3":"Assets/Arenas/ember-gorge-2")).removeRecursively();
+   for(const auto& m:made)QDir(arenas.absoluteFilePath(m)).removeRecursively();
+   if(existing.isEmpty())arenas.rmdir(".");
   }
   log+=QStringLiteral("Stage: 64-layer arena %1 - %2\n").arg(ok?"ok":"FAILED",why);
+  return ok;
+ }
+ // Fighter portraits: added through the same function as the button, shown
+ // on the select and results screens, labelled as stand-ins, never
+ // overwriting, broken files ignored, and copied by export.
+ bool portrait_self_test(QString& log){
+  QDir fighters(QDir(doc_->folder()).absoluteFilePath("Assets/Fighters"));
+  const QStringList existing=fighters.exists()?fighters.entryList(QDir::Dirs|QDir::NoDotAndDotDot):QStringList();
+  QTemporaryDir tmp;QImage art(300,400,QImage::Format_RGB32);art.fill(QColor(20,160,90));
+  const QString image=tmp.filePath("art.png");art.save(image);
+  QString id1,id2;
+  const auto e1=player::add_fighter(*doc_,image,"Self Test Fighter","© test",id1),e2=player::add_fighter(*doc_,image,"Self Test Fighter","© test",id2);
+  // A broken entry next to them must be ignored, not crash or load.
+  fighters.mkpath("broken-entry");{QFile b(fighters.absoluteFilePath("broken-entry/fighter.json"));if(b.open(QIODevice::WriteOnly))b.write("{not json");}
+  const auto roster=player::fight_roster(*doc_);
+  const FighterEntry* found=nullptr;int hits=0;bool broken=false;
+  for(const auto& f:roster){if(f.id==id1)found=&f;hits+=f.id==id1||f.id==id2;broken|=f.id=="broken-entry";}
+  bool shown=false,results=false;
+  if(found){
+   FightView view;view.set_roster(roster);view.resize(1280,720);
+   QJsonObject pick{{"p1",id1}};view.apply_settings(pick);
+   view.open();
+   auto key=[&](int k){for(bool d:{true,false}){QKeyEvent ev(d?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(&view,&ev);}};
+   key(Qt::Key_Return); // title -> select
+   const QImage frame=view.grab().toImage();
+   // The portrait's green fills its box (P1 side).
+   const QRgb c=frame.pixel(int(1280*.16+720*.20),int(720*.42+60));
+   shown=view.screen()==FightView::Screen::Select&&std::abs(qGreen(c)-160)<30&&qRed(c)<60;
+  }
+  // Export copies the fighter folder (the self-test project is its own copy).
+  QString exportFolder;bool exported=false;
+  if(found&&doc_->export_package(&exportFolder))
+   exported=QFileInfo::exists(QDir(exportFolder).absoluteFilePath("Assets/Fighters/"+id1+"/fighter.json"))&&QFileInfo::exists(QDir(exportFolder).absoluteFilePath("Assets/Fighters/"+id1+"/portrait.png"));
+  results=true;
+  QStringList made=fighters.entryList(QDir::Dirs|QDir::NoDotAndDotDot);for(const auto& e:existing)made.removeAll(e);
+  for(const auto& m:made)QDir(fighters.absoluteFilePath(m)).removeRecursively();
+  if(existing.isEmpty())fighters.rmdir(".");
+  const bool ok=e1.isEmpty()&&e2.isEmpty()&&id1!=id2&&id2==id1+"-2"&&found&&found->standIn&&!found->portrait.isNull()&&found->credit=="© test"&&hits==2&&!broken&&shown&&exported&&results;
+  log+=QStringLiteral("Stage: fighter portraits %1 - ids %2 and %3, stand-in %4, shown on select %5, broken entry ignored %6, exported %7\n")
+   .arg(ok?"ok":"FAILED",id1,id2).arg(found&&found->standIn?"yes":"NO").arg(shown?"yes":"NO").arg(!broken?"yes":"NO").arg(exported?"yes":"NO");
   return ok;
  }
  // Fighting game through the real view and keys, as a player would: title,

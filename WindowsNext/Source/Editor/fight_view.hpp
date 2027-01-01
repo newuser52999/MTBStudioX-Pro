@@ -1,6 +1,8 @@
 #pragma once
 #include <limits>
 #include <map>
+#include <optional>
+#include "fight_arena.hpp"
 // Fight view: a local 2D fighting game in the editor and in standalone play
 // (--play-fight). Screens: title -> fighter select -> arena select -> bout
 // (best of three, round timer, reactions) -> results, with a pause menu.
@@ -20,7 +22,10 @@
 #include <vector>
 
 namespace mtb::editor {
-struct FighterEntry { QString id,name; QImage sheet; }; // sheet: 7 x 3 cells of 256 px; null = Explorer
+// sheet: 7 x 3 cells of 256 px; null = Explorer. portrait/credit: optional art
+// for the select and results screens. standIn: the fighter has no body of its
+// own yet and fights with the Explorer sheet (shown as such on select).
+struct FighterEntry { QString id,name; QImage sheet; QImage portrait; QString credit; bool standIn=false; };
 struct ArenaEntry { QString id,name; QColor sky,horizon,ridge,floor; };
 
 class FightView : public QWidget {
@@ -38,15 +43,18 @@ public:
  // Returns the number of layers loaded.
  int set_stage_layers(const stage::StageConfig& config);
  int stage_layer_count()const{return int(stageImages_.size());}
- double camera_x()const; // logical px (1920-wide space), clamped
+ arena::View stage_view()const; // window, zoom and camera for the current fighters
  // The stage layers alone (transparent where nothing covers), as the arena draws them.
- QImage stage_image(QSize size,double camera)const;
+ QImage stage_image(QSize size,const arena::View& v)const;
  // Checks only: every layer drawn whole at the same whole-pixel positions
  // (no culling, no tiles), at the art's resolution.
  QImage stage_reference(double camera)const;
  // Checks only: draw without the arena (fighters and HUD on transparent).
  void set_arena_hidden(bool hidden){arenaHidden_=hidden;update();}
- void set_camera_override(double x){cameraOverride_=x;update();} // NaN: follow the fighters
+ void set_rim_hidden(bool hidden){rimHidden_=hidden;update();}
+ int stage_layers_skipped()const{return stageSkipped_;} // too large, over budget or unreadable
+ static constexpr qint64 stage_memory_budget=768ll*1024*1024;
+ void set_view_override(std::optional<arena::View> v){viewOverride_=v;update();} // checks: a fixed view
  // Saved with the project ("fight" in the editor state).
  QJsonObject settings()const;
  void apply_settings(const QJsonObject& o);
@@ -115,14 +123,16 @@ private:
  std::vector<ArenaEntry> arenaList_;
  static constexpr int rim_pad=4; // rim width in sheet pixels
  const QImage& rim_for(int pick,int cell)const;
+ void draw_portrait(QPainter& p,const QRectF& box,const FighterEntry& f);
  mutable std::map<quint64,QImage> rims_;
- bool arenaHidden_=false;
+ bool arenaHidden_=false,rimHidden_=false;QByteArray stageKey_;int stageSkipped_=0;
  stage::Background stageBg_;
  static constexpr int stage_tile=32;
  std::vector<std::vector<std::uint8_t>> stageTiles_; // per layer: 0 empty, 1 partly transparent, 2 solid
  std::vector<int> stageOpaqueTop_; // first row from which a layer is opaque to its bottom, across its width
  mutable QImage stageBuffer_;        // reused composite at the art's resolution
- void composite_stage(double camera)const;double cameraOverride_=std::numeric_limits<double>::quiet_NaN();std::vector<QImage> stageImages_;
+ void composite_stage(double camera)const;std::optional<arena::View> viewOverride_;
+ void draw_stage_buffer(QPainter& p,QSize size,const arena::View& v)const;std::vector<QImage> stageImages_;
  fighting::Replay source_;std::size_t playback_=0;bool playing_back_=false;QString caption_;
  bool overlay_=false,versus_=false;
 };
@@ -135,4 +145,7 @@ int fight_bench(const QString& project,const QString& folder,const QString& size
 // saves, reopens and compares, checks edge coverage at the camera limits,
 // fighter contrast, and writes a 4K screenshot to <folder>.
 int arena_check(const QString& project,const QString& folder);
+// --add-fighter <project> <image> <name> [credit]: prints the new fighter id.
+int add_fighter_cli(const QString& project,const QStringList& args);
+int fight_screens(const QString& project,const QStringList& args);
 }

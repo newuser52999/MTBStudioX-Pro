@@ -104,6 +104,10 @@ QString export_fight_movie(FightView& view,const fighting::Replay& replay,const 
   if(v!=-1)return v==-2?QObject::tr("The replay's rules are not valid."):QObject::tr("The replay no longer matches this version of the game (step %1); it can't be filmed.").arg(v);
   for(const auto& id:replay.fighter){bool found=false;for(const auto& f:view.roster())found|=f.id.toStdString()==id;
    if(!found)return QObject::tr("The replay's fighter \"%1\" is not in this project.").arg(QString::fromStdString(id));}
+  // Review fix: a replay's arena must exist (a "stage" replay needs the
+  // project's layers), not silently fall back to another arena.
+  if(!replay.arena.empty()){bool found=false;for(const auto& a:view.arenas())found|=a.id.toStdString()==replay.arena;
+   if(!found)return replay.arena=="stage"?QObject::tr("The replay was fought on the Stage Studio arena, but this project has no stage layers that load."):QObject::tr("The replay's arena \"%1\" is not available.").arg(QString::fromStdString(replay.arena));}
  }
  std::size_t ko=0;std::vector<std::size_t> hits;
  const auto p=plan(replay,s,ko,hits);

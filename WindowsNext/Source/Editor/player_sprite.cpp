@@ -12,6 +12,8 @@
 #include <QPainter>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QJsonObject>
+#include <QImageReader>
 #include <QSaveFile>
 #include <locale>
 #include <sstream>
@@ -166,6 +168,67 @@ std::vector<FighterEntry> fight_roster(const EditorDocument& doc){
   out.push_back({id,s.name,sheet});
  }
  out.push_back({"explorer",QObject::tr("Explorer"),{}});
+ for(auto& f:project_fighters(doc)){
+  bool taken=false;for(const auto& o:out)taken|=o.id==f.id;
+  if(!taken)out.push_back(std::move(f));
+ }
  return out;
+}
+
+namespace {
+const QRegularExpression fighter_id_pattern(QStringLiteral("^[a-z0-9-]{1,32}$"));
+bool inside_project(const QDir& root,const QFileInfo& f){
+ return f.exists()&&!f.isSymLink()&&f.canonicalFilePath().startsWith(root.canonicalPath()+"/");
+}
+}
+
+std::vector<FighterEntry> project_fighters(const EditorDocument& doc,QStringList* problems){
+ std::vector<FighterEntry> out;
+ if(doc.folder().isEmpty())return out;
+ const QDir root(doc.folder());const QDir base(root.absoluteFilePath("Assets/Fighters"));
+ if(!base.exists()||!inside_project(root,QFileInfo(base.absolutePath())))return out;
+ auto problem=[&](const QString& why){if(problems)*problems<<why;};
+ for(const auto& dir:base.entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks,QDir::Name)){
+  if(out.size()>=64){problem(QObject::tr("More than 64 fighters; the rest are ignored."));break;}
+  const QFileInfo file(QDir(dir.absoluteFilePath()).absoluteFilePath("fighter.json"));
+  if(!inside_project(root,file)||file.size()>64*1024){problem(QObject::tr("%1: no fighter.json").arg(dir.fileName()));continue;}
+  QFile in(file.absoluteFilePath());if(!in.open(QIODevice::ReadOnly))continue;
+  const auto o=QJsonDocument::fromJson(in.readAll()).object();
+  const QString id=o.value("id").toString();
+  if(o.value("format").toString()!="MTB fighter 1"||!fighter_id_pattern.match(id).hasMatch()||id!=dir.fileName()){problem(QObject::tr("%1: fighter.json is not valid").arg(dir.fileName()));continue;}
+  FighterEntry f{id,o.value("name").toString().left(40).trimmed(),{},{},o.value("credit").toString().left(120),true};
+  if(f.name.isEmpty())f.name=id;
+  const QString portrait=o.value("portrait").toString();
+  if(!portrait.isEmpty()){
+   const QFileInfo pf(QDir(dir.absoluteFilePath()).absoluteFilePath(portrait));
+   if(portrait.contains('/')||portrait.contains('\\')||!inside_project(root,pf)||pf.size()>16ll*1024*1024)problem(QObject::tr("%1: portrait missing or too large").arg(id));
+   else{
+    QImageReader r(pf.absoluteFilePath());r.setAutoTransform(true);const QSize sz=r.size();
+    if(!sz.isValid()||sz.width()>8192||sz.height()>8192)problem(QObject::tr("%1: portrait can't be read").arg(id));
+    else{if(sz.height()>1024)r.setScaledSize(sz.scaled(QSize(8192,1024),Qt::KeepAspectRatio));f.portrait=r.read();}
+   }
+  }
+  out.push_back(std::move(f));
+ }
+ return out;
+}
+
+QString add_fighter(const EditorDocument& doc,const QString& image,const QString& name,const QString& credit,QString& id){
+ if(doc.folder().isEmpty())return QObject::tr("Save the project first.");
+ QImageReader r(image);const QSize sz=r.size();
+ if(!sz.isValid()||QFileInfo(image).size()>16ll*1024*1024||sz.width()>8192||sz.height()>8192)return QObject::tr("The portrait must be a readable image up to 16 MiB and 8192 px.");
+ QString base=name.toLower();base.replace(QRegularExpression("[^a-z0-9]+"),"-");base.remove(QRegularExpression("^-+|-+$"));
+ base=base.left(28);if(base.isEmpty())base="fighter";
+ const QDir root(doc.folder());root.mkpath("Assets/Fighters");
+ id=base;for(int n=2;root.exists("Assets/Fighters/"+id);++n)id=QStringLiteral("%1-%2").arg(base).arg(n);
+ const QString folder=root.absoluteFilePath("Assets/Fighters/"+id);
+ if(!QDir().mkpath(folder))return QObject::tr("Can't create %1").arg(folder);
+ const QString ext=QFileInfo(image).suffix().toLower().left(5);
+ const QString portrait="portrait."+(ext.isEmpty()?QStringLiteral("png"):ext);
+ if(!QFile::copy(image,QDir(folder).absoluteFilePath(portrait))){QDir(folder).removeRecursively();return QObject::tr("Can't copy the portrait.");}
+ QSaveFile out(QDir(folder).absoluteFilePath("fighter.json"));
+ const QJsonObject o{{"format","MTB fighter 1"},{"id",id},{"name",name.left(40).trimmed()},{"portrait",portrait},{"credit",credit.left(120)},{"body","stand-in"}};
+ if(!out.open(QIODevice::WriteOnly)||out.write(QJsonDocument(o).toJson())<0||!out.commit()){QDir(folder).removeRecursively();return QObject::tr("Can't write fighter.json.");}
+ return {};
 }
 }

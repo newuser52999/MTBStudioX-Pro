@@ -483,6 +483,18 @@ bool EditorDocument::export_package(QString* out_folder){
    if(QFile::copy(info.absoluteFilePath(),to))++fight_files;
   }
  }
+ // Project fighters: Assets/Fighters/<id>/ (one level, real folders and files).
+ {
+  const QDir from(root.absoluteFilePath("Assets/Fighters"));
+  if(from.exists()&&!QFileInfo(from.absolutePath()).isSymLink()&&from.canonicalPath().startsWith(root.canonicalPath()+"/"))
+   for(const auto& dir:from.entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks))
+    for(const auto& info:QDir(dir.absoluteFilePath()).entryInfoList(QDir::Files|QDir::NoSymLinks)){
+     if(info.size()>64ll*1024*1024)continue;
+     const QString to=target.absoluteFilePath("Assets/Fighters/"+dir.fileName()+"/"+info.fileName());
+     QDir().mkpath(QFileInfo(to).absolutePath());
+     if(QFile::copy(info.absoluteFilePath(),to))++fight_files;
+    }
+ }
  bool has_layers=false;
  for(const auto& l:session_.stage_config().layers)if(!l.path.empty())has_layers=true;
  if(has_layers){

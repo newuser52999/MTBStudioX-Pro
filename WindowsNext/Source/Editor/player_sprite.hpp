@@ -38,5 +38,13 @@ QImage load_sheet(const EditorDocument& doc,QString& note,bool* stale=nullptr);
 // Fighters for the fight view: the Character Studio fighter (when its sheet
 // loads) and the built-in Explorer. IDs are replay-safe.
 std::vector<FighterEntry> fight_roster(const EditorDocument& doc);
+// Project fighters: Assets/Fighters/<id>/fighter.json ("MTB fighter 1": id,
+// name, portrait, credit, body). Real folders and files only; portraits up to
+// 16 MiB and 8192 px, loaded at most 1024 px tall.
+std::vector<FighterEntry> project_fighters(const EditorDocument& doc,QStringList* problems=nullptr);
+// Adds a fighter with a portrait image (copied into the project, never
+// overwriting: a taken id gets -2, -3 ...). Returns an error or empty; `id`
+// receives the id used.
+QString add_fighter(const EditorDocument& doc,const QString& image,const QString& name,const QString& credit,QString& id);
 }
 }

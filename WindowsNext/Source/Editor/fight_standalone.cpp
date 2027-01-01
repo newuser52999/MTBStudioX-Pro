@@ -23,6 +23,8 @@
 #include <QPainter>
 #include <QTextStream>
 #include <QTimer>
+#include <QRandomGenerator>
+#include "../Core/parallax_rig.hpp"
 #include <memory>
 
 namespace mtb::editor {
@@ -288,36 +290,88 @@ int arena_check(const QString& project,const QString& folder){
   check(loaded==64,QStringLiteral("fight view loaded %1 layers").arg(loaded));
   view.apply_settings(QJsonObject{{"arena","stage"}});
   check(view.arena_id()=="stage","arena 'stage' selectable");
-  // Edge coverage at and between the camera limits, 1080p and 4K.
-  for(QSize size:{QSize(1920,1080),QSize(3840,2160)}){
-   int worst=0;double at=0;
-   for(double c:{-arena::camera_limit,-arena::camera_limit/2,0.0,arena::camera_limit/2,arena::camera_limit,-arena::camera_limit-1e-9}){
-    const QImage img=view.stage_image(size,c);int gaps=0;
-    for(int y=0;y<img.height();y+=1){const QRgb* row=reinterpret_cast<const QRgb*>(img.constScanLine(y));for(int x=0;x<img.width();++x)gaps+=qAlpha(row[x])<255;}
-    if(gaps>worst){worst=gaps;at=c;}
-    if(c==arena::camera_limit&&size.width()==3840)img.save(out.absoluteFilePath("arena-4k-camera-right.png"));
-   }
-   check(worst==0,QStringLiteral("%1x%2: no uncovered pixels at camera -480, -240, 0, 240, 480%3").arg(size.width()).arg(size.height()).arg(worst?QStringLiteral(" (%1 at %2)").arg(worst).arg(at):QString()));
-  }
-  { // The fast path (culling + tiles) against drawing every layer whole.
+  // Views: every allowed window width and position (the camera follows both
+  // fighters, zooming in when they are close).
+  std::vector<arena::View> views;
+  for(double w:{400.0,460.0,520.0,580.0,640.0})for(double f:{0.0,0.25,0.5,0.75,1.0}){
+   arena::View v;v.width=w;v.left=f*(arena::arena_units-w);v.zoom=arena::arena_units/w;v.camera=arena::px_per_unit*v.left;views.push_back(v);}
+  QRandomGenerator rng(7);
+  for(int i=0;i<40;++i)views.push_back(arena::view_for(rng.generateDouble()*640,rng.generateDouble()*640));
+  // Edge coverage at 1080p (the art's own size) for all of them; 4K is the
+  // same composite scaled, so it is checked at the widest and closest views.
+  {int worst=0;QString at;
+   for(const auto& v:views){const QImage img=view.stage_image(QSize(1920,1080),v);int gaps=0;
+    for(int y=0;y<img.height();++y){const QRgb* row=reinterpret_cast<const QRgb*>(img.constScanLine(y));for(int x=0;x<img.width();++x)gaps+=qAlpha(row[x])<255;}
+    if(gaps>worst){worst=gaps;at=QStringLiteral("window %1 at %2").arg(v.width).arg(v.left);}}
+   check(worst==0,QStringLiteral("1920x1080: no uncovered pixels in %1 views (window 400-640 units, whole range)%2").arg(views.size()).arg(worst?QStringLiteral(" (%1 at %2)").arg(worst).arg(at):QString()));
+   int gaps4=0;for(int k:{0,4,20,24}){const QImage img=view.stage_image(QSize(3840,2160),views[std::size_t(k)]);
+    for(int y=0;y<img.height();++y){const QRgb* row=reinterpret_cast<const QRgb*>(img.constScanLine(y));for(int x=0;x<img.width();++x)gaps4+=qAlpha(row[x])<255;}}
+   check(gaps4==0,QStringLiteral("3840x2160: no uncovered pixels at the widest and closest views (%1)").arg(gaps4));}
+  { // The fast path (culling + tiles) against drawing every layer whole, same views.
    int differ=0;QString where;
-   for(double c:{-arena::camera_limit,-317.3,-0.5,0.0,123.4,arena::camera_limit}){
-    const QImage a=view.stage_image(QSize(1920,1080),c),b=view.stage_reference(c);
-    if(a!=b){++differ;where+=QStringLiteral(" %1").arg(c);}
-   }
-   check(differ==0,QStringLiteral("culled, tiled drawing identical to drawing all 64 layers at 6 camera positions%1").arg(differ?" (differs at"+where+")":QString()));
+   for(const auto& v:views){if(view.stage_image(QSize(1920,1080),arena::View{0,640,1,v.camera})!=view.stage_reference(v.camera)){++differ;where+=QStringLiteral(" %1").arg(v.camera);}}
+   check(differ==0,QStringLiteral("culled, tiled drawing identical to drawing all 64 layers at %1 camera positions%2").arg(views.size()).arg(differ?" (differs at"+where+")":QString()));
   }
-  check(arena::camera_for(-1000)==-arena::camera_limit&&arena::camera_for(5000)==arena::camera_limit&&arena::camera_for(320)==0,"camera clamps at +/-480 and centres at the stage middle");
+  { // Review finding 1: a short full-width solid layer must not hide what is
+    // below it. Adversarial layer sets: fixed case plus 200 random ones.
+   QDir tmp(out.absoluteFilePath("culling-cases"));tmp.removeRecursively();tmp.mkpath(".");
+   auto layer=[&](const QString& name,int w,int h,QColor c,bool holes){QImage img(w,h,QImage::Format_ARGB32_Premultiplied);img.fill(c);
+    if(holes){QPainter p(&img);p.setCompositionMode(QPainter::CompositionMode_Clear);for(int k=0;k<6;++k)p.fillRect(QRect(rng.bounded(w),rng.bounded(h),rng.bounded(1,200),rng.bounded(1,120)),Qt::transparent);}
+    const QString f=tmp.absoluteFilePath(name+".png");img.save(f);return f.toStdWString();};
+   int bad=0,cases=0;
+   { stage::StageConfig c;c.layers[0]={layer("a-red",1920,1080,Qt::red,false),0,0,0,true};c.layers[1]={layer("a-strip",1920,100,Qt::blue,false),0.5,0,0,true};
+     FightView t;t.set_stage_layers(c);++cases;bad+=t.stage_image(QSize(1920,1080),arena::View{})!=t.stage_reference(0);}
+   for(int k=0;k<200;++k){
+    stage::StageConfig c;const int n=rng.bounded(2,9);
+    for(int j=0;j<n;++j){const int w=rng.bounded(64,3000),h=rng.bounded(16,1300);
+     c.layers[std::size_t(j)]={layer(QStringLiteral("r%1-%2").arg(k).arg(j),w,h,QColor::fromHsv(rng.bounded(360),200,200),rng.bounded(2)),
+      j/double(n),double(rng.bounded(-1200,400)),double(rng.bounded(-300,1100)),rng.bounded(8)!=0};}
+    FightView t;t.set_stage_layers(c);const double cam=rng.generateDouble()*720;++cases;
+    bad+=t.stage_image(QSize(1920,1080),arena::View{0,640,1,cam})!=t.stage_reference(cam);
+   }
+   tmp.removeRecursively();
+   check(bad==0,QStringLiteral("culling on adversarial layer sets (short full-width strip, random sizes, holes, offsets, hidden layers): %1 of %2 differ").arg(bad).arg(cases));
+  }
+  check(arena::view_for(0,640).width==640&&arena::view_for(300,320).width==400&&arena::view_for(0,20).left==0&&arena::view_for(620,640).left==240,
+   "view: widest 640 units, closest 400, clamped at both arena ends");
+  { // Review finding 2: the fighters and the floor move together. A point on
+    // the floor layer (depth 1) and a fighter at the same arena x land on the
+    // same view pixel in every view.
+   const auto& floor=doc.session().stage_config().layers[63];double worst=0;
+   for(const auto& v:views)for(double ax:{0.0,137.5,320.0,512.0,640.0}){
+    // Core projection of the floor texel under ax (zoom-1 logical), then the view zoom about the floor line.
+    mtb::parallax::Rig rig;rig.add({1,floor.depth,floor.x,floor.y,true});mtb::parallax::Position p;rig.project(1,{v.camera,0},1.0,p);
+    const double local=ax*arena::px_per_unit-floor.x; // texel under ax at view left = 0
+    const double logical=(p.x+local)*v.zoom;
+    worst=std::max(worst,std::abs(logical*3840/arena::logical_width-arena::to_view_x(ax,v,3840)));
+   }
+   check(floor.depth==1&&worst<1e-6,QStringLiteral("fighters stay on the floor texture as the camera moves (largest drift %1 px at 4K)").arg(worst,0,'g',3));
+  }
+  { // Review finding 4: oversized layers are refused before decoding.
+   QDir tmp(out.absoluteFilePath("budget"));tmp.mkpath(".");
+   QImage big(8200,64,QImage::Format_RGB32);big.fill(Qt::gray);const QString f=tmp.absoluteFilePath("too-wide.png");big.save(f);
+   stage::StageConfig c=doc.session().stage_config();c.layers[10].path=f.toStdWString();
+   FightView t;const int n=t.set_stage_layers(c);
+   check(n==63&&t.stage_layers_skipped()==1,QStringLiteral("a layer wider than 8192 px is skipped before decoding (%1 loaded, %2 skipped; budget %3 MiB)").arg(n).arg(t.stage_layers_skipped()).arg(FightView::stage_memory_budget/1048576));
+   tmp.removeRecursively();
+  }
+  { // Review finding 8: a "stage" replay without layers is refused, not filmed on another arena.
+   FightView none;none.set_roster(player::fight_roster(doc));
+   fighting::Replay r;fighting::BoutState b;fighting::start_bout(b,{},{});
+   r.bout=true;r.arena="stage";r.fighter[0]=none.roster().front().id.toStdString();r.fighter[1]=none.roster().back().id.toStdString();
+   check(!none.load_replay(r),"a replay fought on the stage arena is refused when the project has no stage layers");
+  }
   // A bout by keys at 4K: camera stays in limits, then fighter contrast.
   const QSize k4(3840,2160);view.resize(k4);view.open();view.stop();
   auto key=[&](int k){for(bool d:{true,false}){QKeyEvent e(d?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(&view,&e);}};
   key(Qt::Key_Return);key(Qt::Key_Return);key(Qt::Key_Return);
-  double lo=1e9,hi=-1e9;
-  for(int i=0;i<600&&!view.finished();++i){view.advance();lo=std::min(lo,view.camera_x());hi=std::max(hi,view.camera_x());}
-  check(lo>=-arena::camera_limit&&hi<=arena::camera_limit,QStringLiteral("camera during 600 steps of play: %1 to %2").arg(lo,0,'f',1).arg(hi,0,'f',1));
+  double lo=1e9,hi=-1e9,zmax=0;bool inside=true;
+  for(int i=0;i<600&&!view.finished();++i){view.advance();const auto v=view.stage_view();lo=std::min(lo,v.camera);hi=std::max(hi,v.camera);zmax=std::max(zmax,v.zoom);
+   for(const auto& f:view.bout().match.positions)inside=inside&&f.x>=v.left-1e-9&&f.x+f.width<=v.left+v.width+1e-9;}
+  check(lo>=0&&hi<=arena::camera_max&&inside,QStringLiteral("camera during 600 steps of play: %1 to %2, zoom up to %3, both fighters always in view %4").arg(lo,0,'f',1).arg(hi,0,'f',1).arg(zmax,0,'f',2).arg(inside?"yes":"NO"));
   QImage frame(k4,QImage::Format_ARGB32_Premultiplied);{QPainter p(&frame);view.render(&p);}
   frame.save(out.absoluteFilePath("arena-4k.png"));
-  const QImage bg=view.stage_image(k4,view.camera_x());bg.save(out.absoluteFilePath("arena-4k-stage-only.png"));
+  const QImage bg=view.stage_image(k4,view.stage_view());bg.save(out.absoluteFilePath("arena-4k-stage-only.png"));
   // Fighter pixels = where the frame differs from the bare stage, inside the
   // play band (below the HUD, above the floor line).
   std::vector<double> ratios;
@@ -331,29 +385,68 @@ int arena_check(const QString& project,const QString& folder){
   std::size_t above=0;for(double r:ratios)above+=r>=3;
   log<<QStringLiteral("     every fighter pixel vs the arena behind it: %1 pixels, median %2:1, %3% at 3:1 or more (information)")
    .arg(ratios.size()).arg(median,0,'f',2).arg(ratios.empty()?0:100.0*above/ratios.size(),0,'f',1)<<Qt::endl;
-  // Silhouette readability: the fighters drawn alone give the real outline;
-  // 2 px inside it (the rim on this arena) against the arena 3 px outside.
-  view.set_arena_hidden(true);
-  QImage alone(k4,QImage::Format_ARGB32_Premultiplied);alone.fill(Qt::transparent);{QPainter p(&alone);view.render(&p,QPoint(),QRegion(),QWidget::DrawChildren);} // no window background
-  view.set_arena_hidden(false);
-  auto inside=[&](int x,int y){return qAlpha(alone.pixel(x,y))>=128;};
-  std::vector<double> edge;
-  const int y0=int(k4.height()*0.22),y1=int(k4.height()*arena::floor_y/arena::logical_height)-4;
-  for(int y=y0;y<y1;y+=2)for(int x=1;x<k4.width()-1;++x){
-   if(inside(x,y)==inside(x-1,y))continue;
-   const int dir=inside(x,y)?1:-1,edgeIn=inside(x,y)?x:x-1,edgeOut=inside(x,y)?x-1:x;
-   const int in=std::clamp(edgeIn+2*dir,0,k4.width()-1),outside=std::clamp(edgeOut-3*dir,0,k4.width()-1);
-   if(!inside(in,y)||inside(outside,y))continue; // a gap too thin to measure
-   const double lf=luminance(frame.pixel(in,y)),lb=luminance(frame.pixel(outside,y));
-   edge.push_back((std::max(lf,lb)+0.05)/(std::min(lf,lb)+0.05));
-  }
-  std::sort(edge.begin(),edge.end());
-  std::size_t edgeAbove=0;for(double r:edge)edgeAbove+=r>=3;
-  const double share=edge.empty()?0:100.0*edgeAbove/edge.size();
-  check(!edge.empty()&&share>=90,QStringLiteral("fighter outline readability: %1 outline points, median %2:1, %3% at 3:1 or more (needs 90%)")
-   .arg(edge.size()).arg(edge.empty()?0:edge[edge.size()/2],0,'f',2).arg(share,0,'f',1));
+  // Silhouette readability, measured twice (review finding 3: the rim is
+  // what makes it pass, so say so). Outline = edge of the fighters drawn
+  // alone; contrast between 2 px inside and 3 px outside it.
+  auto outline=[&](bool rim,double& median,double& share){
+   view.set_rim_hidden(!rim);
+   QImage shown(k4,QImage::Format_ARGB32_Premultiplied);{QPainter p(&shown);view.render(&p);}
+   view.set_arena_hidden(true);
+   QImage alone(k4,QImage::Format_ARGB32_Premultiplied);alone.fill(Qt::transparent);{QPainter p(&alone);view.render(&p,QPoint(),QRegion(),QWidget::DrawChildren);} // no window background
+   view.set_arena_hidden(false);view.set_rim_hidden(false);
+   auto inside=[&](int x,int y){return qAlpha(alone.pixel(x,y))>=128;};
+   std::vector<double> edge;
+   const int y0=int(k4.height()*0.22),y1=int(k4.height()*arena::floor_y/arena::logical_height)-4;
+   for(int y=y0;y<y1;y+=2)for(int x=1;x<k4.width()-1;++x){
+    if(inside(x,y)==inside(x-1,y))continue;
+    const int dir=inside(x,y)?1:-1,edgeIn=inside(x,y)?x:x-1,edgeOut=inside(x,y)?x-1:x;
+    const int in=std::clamp(edgeIn+2*dir,0,k4.width()-1),outside=std::clamp(edgeOut-3*dir,0,k4.width()-1);
+    if(!inside(in,y)||inside(outside,y))continue; // a gap too thin to measure
+    const double lf=luminance(shown.pixel(in,y)),lb=luminance(shown.pixel(outside,y));
+    edge.push_back((std::max(lf,lb)+0.05)/(std::min(lf,lb)+0.05));
+   }
+   std::sort(edge.begin(),edge.end());std::size_t above=0;for(double r:edge)above+=r>=3;
+   median=edge.empty()?0:edge[edge.size()/2];share=edge.empty()?0:100.0*above/edge.size();
+   return edge.size();
+  };
+  double bareMedian,bareShare,rimMedian,rimShare;
+  const auto barePoints=outline(false,bareMedian,bareShare),rimPoints=outline(true,rimMedian,rimShare);
+  log<<QStringLiteral("     fighters' own outline against the arena, no rim: %1 points, median %2:1, %3% at 3:1 or more (information: this is why the rim exists)")
+   .arg(barePoints).arg(bareMedian,0,'f',2).arg(bareShare,0,'f',1)<<Qt::endl;
+  check(rimPoints>0&&rimShare>=90,QStringLiteral("outer silhouette (the rim) against the arena: %1 points, median %2:1, %3% at 3:1 or more (needs 90%)")
+   .arg(rimPoints).arg(rimMedian,0,'f',2).arg(rimShare,0,'f',1));
  }
  log<<(failures?"ARENA CHECK FAILED ":"ARENA CHECK PASSED ")<<failures<<Qt::endl;
  return failures?4:0;
+}
+}
+
+namespace mtb::editor {
+int add_fighter_cli(const QString& project,const QStringList& args){
+ QTextStream err(stderr),out(stdout);
+ if(args.size()<2){err<<"Usage: --add-fighter <project> <image> <name> [credit]"<<Qt::endl;return 1;}
+ EditorDocument doc;
+ if(!doc.open(project,false)){err<<"Cannot open "<<project<<": "<<doc.last_error()<<Qt::endl;return 2;}
+ QString id;const auto error=player::add_fighter(doc,args[0],args[1],args.value(2,QObject::tr("© the project owner")),id);
+ if(!error.isEmpty()){err<<error<<Qt::endl;return 3;}
+ out<<id<<Qt::endl;return 0;
+}
+}
+
+namespace mtb::editor {
+// --fight-screens <project> <folder> <p1 id> <p2 id>: the select screen at 4K
+// with those fighters, as a player sees it after Enter on the title.
+int fight_screens(const QString& project,const QStringList& args){
+ if(args.size()<3)return 1;
+ EditorDocument doc;FightView view;QString why;
+ if(!load(doc,view,project,why)){QTextStream(stderr)<<why<<Qt::endl;return 2;}
+ QDir out(args[0]);out.mkpath(".");
+ view.apply_settings(QJsonObject{{"p1",args[1]},{"p2",args[2]}});
+ if(view.fighter_id(1)!=args[1]||view.fighter_id(2)!=args[2]){QTextStream(stderr)<<"fighter not found"<<Qt::endl;return 3;}
+ view.resize(3840,2160);view.open();
+ QKeyEvent d(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier),u(QEvent::KeyRelease,Qt::Key_Return,Qt::NoModifier);
+ QCoreApplication::sendEvent(&view,&d);QCoreApplication::sendEvent(&view,&u);
+ QImage img(3840,2160,QImage::Format_ARGB32_Premultiplied);{QPainter p(&img);view.render(&p);}
+ return img.save(out.absoluteFilePath("select-4k.png"))?0:4;
 }
 }

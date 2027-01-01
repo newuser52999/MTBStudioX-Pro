@@ -1,4 +1,7 @@
 #include "fight_view.hpp"
+#include <QDateTime>
+#include <QFileInfo>
+#include <QImageReader>
 #include "fight_arena.hpp"
 #include <QJsonArray>
 #include <QKeyEvent>
@@ -47,11 +50,27 @@ FightView::FightView(QWidget* parent):QWidget(parent){
 }
 
 int FightView::set_stage_layers(const stage::StageConfig& config){
+ // Reuse the loaded layers when nothing changed (review: reloading 64 images
+ // on every fight test and export).
+ QByteArray key;
+ for(const auto& l:config.layers){const QString f=QString::fromStdWString(l.path);const QFileInfo info(f);
+  key+=f.toUtf8()+'|'+QByteArray::number(l.depth,'g',17)+'|'+QByteArray::number(l.x,'g',17)+'|'+QByteArray::number(l.y,'g',17)+'|'+char('0'+l.visible)+'|'
+   +QByteArray::number(info.size())+'|'+QByteArray::number(info.lastModified().toMSecsSinceEpoch())+'\n';}
+ if(key==stageKey_){update();return int(stageImages_.size());}
+ stageKey_=key;stageSkipped_=0;
  stageBg_=stage::Background{};stageImages_.clear();stageOpaqueTop_.clear();stageTiles_.clear();stageBuffer_=QImage();
+ qint64 budget=qint64(stage_memory_budget);
  for(const auto& l:config.layers){
   if(l.path.empty())continue;
-  QImage img(QString::fromStdWString(l.path));
-  if(img.isNull())continue;
+  // Sizes are checked before decoding: at most 8192 x 4096 per layer and
+  // stage_memory_budget bytes in total (review: up to ~16 GB otherwise).
+  QImageReader reader(QString::fromStdWString(l.path));
+  const QSize sz=reader.size();
+  const qint64 bytes=qint64(sz.width())*sz.height()*4;
+  if(!sz.isValid()||sz.width()>8192||sz.height()>4096||bytes>budget){++stageSkipped_;continue;}
+  QImage img=reader.read();
+  if(img.isNull()){++stageSkipped_;continue;}
+  budget-=bytes;
   img=img.convertToFormat(QImage::Format_ARGB32_Premultiplied);
   int top=img.height();
   for(int y=img.height()-1;y>=0;--y){
@@ -100,7 +119,8 @@ void FightView::composite_stage(double camera)const{
   const auto& d=cmd.sprite.bounds;
   const int x=int(std::lround(d.x)),y=int(std::lround(d.y));
   const int w=stageImages_[i].width(),h=stageImages_[i].height();
-  placed.push_back({i,x,y,w,h,y+stageOpaqueTop_[i],x<=0&&x+w>=art.width()&&stageOpaqueTop_[i]<h});
+  // Covers the rows below solidFrom only if it reaches the bottom (review fix).
+  placed.push_back({i,x,y,w,h,y+stageOpaqueTop_[i],x<=0&&x+w>=art.width()&&stageOpaqueTop_[i]<h&&y+h>=art.height()});
  }
  // Lowest visible row for each layer: the highest solid start of any later full-width layer.
  std::vector<int> limit(placed.size(),art.height());
@@ -142,15 +162,25 @@ QImage FightView::stage_reference(double camera)const{
  return out;
 }
 
-QImage FightView::stage_image(QSize size,double camera)const{
- composite_stage(camera);
- return size==stageBuffer_.size()?stageBuffer_.copy():stageBuffer_.scaled(size,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+// The zoom-1 composite scaled by v.zoom about the floor line: the same as
+// projecting every layer with that zoom (the projection is linear).
+void FightView::draw_stage_buffer(QPainter& p,QSize size,const arena::View& v)const{
+ const double fy=arena::floor_y,w=arena::logical_width/v.zoom,h=arena::logical_height/v.zoom;
+ p.drawImage(QRectF(0,0,size.width(),size.height()),stageBuffer_,QRectF(0,fy-fy/v.zoom,w,h));
 }
 
-double FightView::camera_x()const{
- if(!std::isnan(cameraOverride_))return cameraOverride_;
+QImage FightView::stage_image(QSize size,const arena::View& v)const{
+ composite_stage(v.camera);
+ if(size==stageBuffer_.size()&&v.zoom==1)return stageBuffer_.copy();
+ QImage out(size,QImage::Format_ARGB32_Premultiplied);out.fill(Qt::transparent);
+ {QPainter p(&out);p.setRenderHint(QPainter::SmoothPixmapTransform);draw_stage_buffer(p,size,v);}
+ return out;
+}
+
+arena::View FightView::stage_view()const{
+ if(viewOverride_)return *viewOverride_;
  const auto& p=bout_.match.positions;
- return arena::camera_for((p[0].x+p[0].width/2+p[1].x+p[1].width/2)/2);
+ return arena::view_for(p[0].x+p[0].width/2,p[1].x+p[1].width/2);
 }
 
 void FightView::set_roster(const std::vector<FighterEntry>& fighters){
@@ -253,8 +283,10 @@ bool FightView::load_replay(const fighting::Replay& r){
  auto find=[&](const std::string& id){for(std::size_t i=0;i<roster_.size();++i)if(roster_[i].id.toStdString()==id)return int(i);return -1;};
  const int a=find(r.fighter[0]),b=find(r.fighter[1]);
  if(a<0||b<0)return false;
- pick_={{a,b}};
- for(std::size_t i=0;i<arenaList_.size();++i)if(arenaList_[i].id.toStdString()==r.arena)arena_=int(i);
+ int arena=r.arena.empty()?arena_:-1;
+ for(std::size_t i=0;i<arenaList_.size();++i)if(arenaList_[i].id.toStdString()==r.arena)arena=int(i);
+ if(arena<0)return false; // the replay's arena isn't here (review fix: no silent fallback)
+ pick_={{a,b}};arena_=arena;
  set_cpu(r.cpu[1]); // -1: two players (HUD shows no CPU label)
  source_=r;playback_=0;playing_back_=true;stop();
  if(!fighting::start_bout(bout_,r.config,r.rules))return false;
@@ -360,8 +392,9 @@ void FightView::draw_arena(QPainter& p){
   // Core's projection (depth 0 still, depth 1 tracks the camera) in the
   // 1920 x 1080 logical space, scaled to the view.
   p.fillRect(rect(),Qt::black);
-  composite_stage(camera_x());
-  p.drawImage(rect(),stageBuffer_); // one scale to the view (art is 1920 x 1080)
+  const auto v=stage_view();
+  composite_stage(v.camera);
+  draw_stage_buffer(p,size(),v); // one scale to the view (art is 1920 x 1080)
   return;
  }
  const auto& a=arenaList_[std::size_t(arena_)];
@@ -391,7 +424,10 @@ void FightView::draw_fighters(QPainter& p){
  const double sx=width()/640.0,floor=height()*.82;
  for(unsigned i=0;i<2;++i){
   const auto& b=m.positions[i];
-  const double h=b.height*sx*1.5,cx=(b.x+b.width/2)*sx;
+  // On the layered arena the fighters live in the same window as the floor
+  // (review fix: they used to slide against it).
+  const bool staged=arena_id()=="stage";const auto v=staged?stage_view():arena::View{};
+  const double h=b.height*sx*1.5*v.zoom,cx=staged?arena::to_view_x(b.x+b.width/2,v,width()):(b.x+b.width/2)*sx;
   const auto react=bout_.reaction[i].kind;
   int cell=1+int(std::fmod(b.x/6.0,20.0));
   if(m.stage.match().attacking(i+1))cell=9;
@@ -406,7 +442,7 @@ void FightView::draw_fighters(QPainter& p){
   if(react==fighting::Reaction::Rising){const double t=double(bout_.reaction[i].left)/std::max(1u,bout_.rules.rise_steps);p.rotate(-90*t*t);}
   const auto* hp=m.stage.match().roster().active_health(i+1);
   if(hp&&hp->blocking)p.setOpacity(.7);
-  if(arena_id()=="stage"){
+  if(arena_id()=="stage"&&!rimHidden_){
    // Readability on the layered arena: a light rim around the silhouette
    // (presentation only; the built-in arenas and their movies are unchanged).
    const QImage& rim=rim_for(pick_[i],cell);const double pad=h*rim_pad/256.0;
@@ -414,7 +450,7 @@ void FightView::draw_fighters(QPainter& p){
   }
   p.drawImage(QRectF(-h*.5,-h*.98,h,h),roster_[std::size_t(pick_[i])].sheet,src);
   p.restore();
-  if(overlay_){p.setPen(QPen(Qt::green,1));p.setBrush(Qt::NoBrush);p.drawRect(QRectF(b.x*sx,floor-b.height*sx,b.width*sx,b.height*sx));}
+  if(overlay_){p.setPen(QPen(Qt::green,1));p.setBrush(Qt::NoBrush);const double ox=staged?arena::to_view_x(b.x,v,width()):b.x*sx,s2=sx*v.zoom;p.drawRect(QRectF(ox,floor-b.height*s2,b.width*s2,b.height*s2));}
  }
 }
 
@@ -448,6 +484,22 @@ void FightView::draw_hud(QPainter& p){
  if(!banner.isEmpty()){f.setPointSize(30);p.setFont(f);p.drawText(rect(),Qt::AlignCenter,banner);}
 }
 
+// Portrait (fitted, aspect kept) or, without one, the sheet's first cell;
+// the credit line under it.
+void FightView::draw_portrait(QPainter& p,const QRectF& box,const FighterEntry& f){
+ if(!f.portrait.isNull()){
+  const QSizeF fit=QSizeF(f.portrait.size()).scaled(box.size()-QSizeF(0,24),Qt::KeepAspectRatio);
+  const QRectF r(box.center().x()-fit.width()/2,box.top(),fit.width(),fit.height());
+  p.drawImage(r,f.portrait);p.setPen(QPen(QColor(255,236,210),2));p.setBrush(Qt::NoBrush);p.drawRect(r);
+  if(!f.credit.isEmpty()){QFont c=font();c.setPointSize(9);p.setFont(c);p.setPen(QColor(220,220,220));
+   p.drawText(QRectF(box.left()-40,r.bottom()+4,box.width()+80,20),Qt::AlignHCenter|Qt::AlignTop,f.credit);}
+  return;
+ }
+ const QImage sheet=f.sheet.isNull()?QImage(":/editor/ember.png"):f.sheet;
+ const double side=std::min(box.width(),box.height());
+ p.drawImage(QRectF(box.center().x()-side/2,box.top(),side,side),sheet,QRectF(0,0,256,256));
+}
+
 void FightView::draw_menu(QPainter& p,const QString& title,const QStringList& items,int current,const QString& hint){
  p.fillRect(rect(),QColor(0,0,0,150));
  QFont f=font();f.setPointSize(24);f.setBold(true);p.setFont(f);p.setPen(Qt::white);
@@ -478,13 +530,17 @@ void FightView::paintEvent(QPaintEvent*){
   items<<tr("Back");
   draw_menu(p,tr("Controls"),items,menu_,tr("Enter then press a key to remap. Controllers: d-pad/stick move, A attack, X guard."));break;}
  case Screen::Select:{
-  QStringList items{tr("P1: ◀ %1 ▶").arg(name(1)),!versus_?tr("CPU: %1").arg(name(2)):tr("P2: ◀ %1 ▶").arg(name(2))};
+  auto label=[&](unsigned pl){const auto& f=roster_[std::size_t(pick_[pl-1])];return f.standIn?tr("%1 (model in progress)").arg(f.name):f.name;};
+  QStringList items{tr("P1: ◀ %1 ▶").arg(label(1)),!versus_?tr("CPU: %1").arg(label(2)):tr("P2: ◀ %1 ▶").arg(label(2))};
   draw_menu(p,tr("Choose fighters"),items,selecting_,tr("Left/Right change, Enter confirm, Esc back"));
-  for(unsigned i=0;i<2;++i)p.drawImage(QRectF(width()*(i?.62:.18),height()*.5,height()*.4,height()*.4),roster_[std::size_t(pick_[i])].sheet,QRectF(0,0,256,256));
+  for(unsigned i=0;i<2;++i)draw_portrait(p,QRectF(width()*(i?.60:.16),height()*.42,height()*.40,height()*.52),roster_[std::size_t(pick_[i])]);
   break;}
  case Screen::Arena:draw_menu(p,tr("Choose arena"),{tr("◀ %1 ▶").arg(arenaList_[std::size_t(arena_)].name)},0,tr("Left/Right change, Enter fight, Esc back"));break;
  case Screen::Paused:draw_menu(p,tr("Paused"),{tr("Resume"),tr("Restart bout"),tr("Quit to title")},menu_,tr("P resumes"));break;
- case Screen::Results:draw_menu(p,bout_.bout_winner?tr("%1 wins %2-%3").arg(name(bout_.bout_winner)).arg(bout_.wins[0]).arg(bout_.wins[1]):tr("Drawn bout"),{tr("Rematch"),tr("Title")},menu_,QString());break;
+ case Screen::Results:
+  draw_menu(p,bout_.bout_winner?tr("%1 wins %2-%3").arg(name(bout_.bout_winner)).arg(bout_.wins[0]).arg(bout_.wins[1]):tr("Drawn bout"),{tr("Rematch"),tr("Title")},menu_,QString());
+  if(bout_.bout_winner)draw_portrait(p,QRectF(width()*.04,height()*.30,height()*.40,height()*.52),roster_[std::size_t(pick_[bout_.bout_winner-1])]);
+  break;
  case Screen::Bout:break;
  }
 }
