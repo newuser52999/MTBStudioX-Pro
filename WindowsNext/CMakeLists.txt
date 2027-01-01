@@ -6,7 +6,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 if(WIN32)
 add_executable(mtbstudiox_pro WIN32 Source/AppShell/main.cpp)
-# /fp:precise (MSVC default) keeps fighting replay hashes host-independent; do not add /fp:contract or /fp:fast.
+# Fighting replay hashes need no FMA contraction: MSVC (VS 2022+) /fp:precise does not contract;
+# clang-cl and other Clang/GCC front ends get -ffp-contract=off below. Never add /fp:contract or /fp:fast.
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+ target_compile_options(mtbstudiox_pro PRIVATE -ffp-contract=off)
+endif()
 target_compile_definitions(mtbstudiox_pro PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(mtbstudiox_pro PRIVATE user32 gdi32 shell32 ole32 uuid dxgi d3d12 psapi windowscodecs comdlg32 d3dcompiler dbghelp winmm sapi)
 target_sources(mtbstudiox_pro PRIVATE Source/Core/audio_optional_codec_decoder.cpp)
@@ -1029,7 +1033,7 @@ if(BUILD_TESTING)
    add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   endif()
   target_compile_features(${test_name}_test PRIVATE cxx_std_20)
-  if(test_name STREQUAL "fighting_match_step" AND NOT MSVC)
+  if(test_name STREQUAL "fighting_match_step" AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
    # Replay hashes must not depend on FMA contraction (default on some hosts).
    target_compile_options(${test_name}_test PRIVATE -ffp-contract=off)
   endif()

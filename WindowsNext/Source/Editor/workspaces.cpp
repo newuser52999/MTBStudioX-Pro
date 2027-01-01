@@ -734,7 +734,7 @@ public:
   QDir root(doc_->folder());
   if(!root.mkpath("Assets/Replays"))return {};
   const auto file=root.absoluteFilePath(relative);
-  if(doc_->state().value("lastReplay").toObject().value("sha256").toString()==QString::fromLatin1(hash))return relative; // already recorded
+  if(QFileInfo::exists(file)&&doc_->state().value("lastReplay").toObject().value("sha256").toString()==QString::fromLatin1(hash))return relative; // already recorded
   if(!QFileInfo::exists(file)){QSaveFile out(file);if(!out.open(QIODevice::WriteOnly)||out.write(text)!=text.size()||!out.commit())return {};}
   doc_->apply(tr("Record fight replay"),[&]{
    doc_->state()["lastReplay"]=QJsonObject{{"file",relative},{"sha256",QString::fromLatin1(hash)},
@@ -1084,6 +1084,13 @@ public:
   if(again!=recorded||!fighting::from_text(bytes.toStdString(),loaded)||fighting::verify_replay(loaded,c)!=-1||
      QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex()!=again.value("sha256").toString().toLatin1())
    return fail("replay after reopen");
+  // Second review: a deleted replay file is written again on the next store.
+  {
+   const auto path=QDir(doc_->folder()).absoluteFilePath(stored);
+   QFile::remove(path);
+   store_replay();
+   if(!QFileInfo::exists(path))return fail("deleted replay file not rewritten");
+  }
   // Leaving mid-round and coming back: Enter starts a new round (review).
   fight_button_->click();
   key(Qt::Key_Return,true);key(Qt::Key_Return,false);fight_->stop();

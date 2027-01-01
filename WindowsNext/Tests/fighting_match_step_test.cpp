@@ -3,6 +3,7 @@
 // view; on every host replaying it must reproduce each per-step state hash.
 #include "../Source/Core/fighting_replay.hpp"
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -107,6 +108,26 @@ int main(){
   GamepadState off;off.connected=false;off.lx=1;off.buttons=0x1000;
   for(int i=0;i<300;++i)assert(record_step(md,d,{pad(1,0),off}));
   Replay back;assert(from_text(to_text(d),back));MatchState mb;assert(verify_replay(back,mb)==-1);
+ }
+ // 8. Second review: one spelling per replay (canonical bytes only), and
+ // non-finite pads are never recorded.
+ {
+  const auto head=text.substr(0,text.find('\n')+1);
+  const std::string good="0x1p+0 00000008 1 -0x1p+0 00000000 1 f69ff385275caa58";
+  Replay one;assert(from_text(head+good+"\n",one));
+  for(const char* alt:{"0x1.0p+0 00000008 1 -0x1p+0 00000000 1 f69ff385275caa58","0x2p-1 00000008 1 -0x1p+0 00000000 1 f69ff385275caa58",
+        "0x1p-0 00000008 1 -0x1p+0 00000000 1 f69ff385275caa58","0x1p+0 8 1 -0x1p+0 00000000 1 f69ff385275caa58",
+        "0x1p+0 0000000A 1 -0x1p+0 00000000 1 f69ff385275caa58","0x1p+0 00000008 1 -0x1p+0 00000000 1 F69FF385275CAA58",
+        "0x1p+0 00000008 1 -0x1p+0 00000000 1 f69ff385275caa58 "})
+   assert(!from_text(head+alt+"\n",bad));
+  for(const char* h:{"arena=0x1.40p+9","arena=0x1.4p9","arena=0x1.4p+09","arena=0xa.0p+6","damage=0100","seed=043"}){
+   auto alt=head;const std::string key=std::string(h).substr(0,std::string(h).find('=')+1);
+   const auto at=alt.find(key);alt.replace(at,alt.find(' ',at)-at,h);
+   assert(!from_text(alt+good+"\n",bad));
+  }
+  auto v02=head;v02.replace(v02.find(" 2 "),3," 02 ");assert(!from_text(v02+good+"\n",bad));
+  Replay nan;MatchState mn;reset_match(mn,nan.config);
+  assert(!record_step(mn,nan,{pad(std::nan(""),0),pad(0,0)})&&nan.steps.empty());
  }
  std::puts("fighting_match_step ok");
 }

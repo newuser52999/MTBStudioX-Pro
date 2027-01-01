@@ -40,7 +40,7 @@ add_executable(mtbstudiox_editor
  ../Core/audio_optional_codec_decoder.cpp
  prompt_interpreter.hpp build_stamp.hpp
  resources/editor.qrc)
-if(NOT MSVC)
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC") # clang-cl included
  # Fighting replays compare state hashes across hosts: no FMA contraction.
  target_compile_options(mtbstudiox_editor PRIVATE -ffp-contract=off)
 endif()

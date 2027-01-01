@@ -18,7 +18,7 @@ Claude owns host wiring and save I/O; ChatGPT owns advanced rule logic. Reuse th
 | Combat events | — | `MatchRuntime::last_hit(team)` → `HitReport{landed, knocked_out, damage}` | Live per step. No event log format yet (pending; ChatGPT's rules will extend it). |
 | Saved progression | — | none | Pending (Conquest, unlocks: ChatGPT). Use fixtures only in tests until the modules arrive. |
 
-Determinism: build the Core simulation without FMA contraction. The test and the editor use `-ffp-contract=off`; MSVC uses `/fp:precise`, its default. An `-march=haswell` build without the flag diverges at step 204.
+Determinism: build the Core simulation without FMA contraction. GCC and Clang builds (clang-cl included) of the test, the editor and AppShell use `-ffp-contract=off`. MSVC (VS 2022 or later) keeps `/fp:precise`, which does not contract. Never add `/fp:contract` or `/fp:fast`. An `-march=haswell` build without the flag diverges at step 204.
 
 Fixtures:
 - `Tests/fixtures/fighting/round-v2.mtbreplay` (`-text` in `.gitattributes`): a 717-step round recorded by the Linux editor (Kestrel vs Explorer at CPU level 2).

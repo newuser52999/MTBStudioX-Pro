@@ -30,6 +30,8 @@ struct Replay {
 
 // Steps the match once with `pads`, appending the result to the replay.
 inline bool record_step(MatchState& m,Replay& r,const std::array<input::GamepadState,2>& pads){
+ // Only what the text form can hold exactly (finite lx within [-1, 1]).
+ for(const auto& p:pads)if(!std::isfinite(p.lx)||std::abs(p.lx)>1)return false;
  if(!step_match(m,pads,r.config))return false;
  r.steps.push_back({pads,match_hash(m)});
  return true;
@@ -84,13 +86,20 @@ inline bool parse_hexfloat(const std::string& t,double& out){
  if(t.size()<at+6||t.compare(at,2,"0x")!=0||t.find('p')==std::string::npos)return false;
  for(std::size_t i=at+2;i<t.size();++i){const char c=t[i];if(!(std::isxdigit(static_cast<unsigned char>(c))||c=='.'||c=='p'||c=='+'||c=='-'))return false;}
  char* end=nullptr;out=std::strtod(t.c_str(),&end);
- return end==t.c_str()+t.size()&&std::isfinite(out);
+ // One spelling per value: only what hexfloat() itself writes.
+ return end==t.c_str()+t.size()&&std::isfinite(out)&&hexfloat(out)==t;
+}
+inline bool is_lower_hex(const std::string& t,std::size_t size){
+ if(t.size()!=size)return false;
+ for(char c:t)if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return false;
+ return true;
 }
 inline std::vector<std::string> split(std::string line){
  if(!line.empty()&&line.back()=='\r')line.pop_back(); // CRLF checkouts
  std::vector<std::string> out;std::string cur;
  for(char c:line){if(c==' '){if(cur.empty())return {};out.push_back(cur);cur.clear();}else cur+=c;}
- if(!cur.empty())out.push_back(cur);
+ if(cur.empty())return {}; // trailing space
+ out.push_back(cur);
  return out;
 }
 }
@@ -111,7 +120,9 @@ inline std::string to_text(const Replay& r){
 }
 
 // Strict parse of version 2 (and version 1, whose pads were always connected).
-// Rejects unknown versions, other number spellings, |lx| > 1, out-of-range
+// Only the writer's canonical spelling is accepted (lower-case fixed-width hex,
+// shortest hex floats, no leading zeros or extra spaces), so one replay has one
+// byte form. Rejects unknown versions, |lx| > 1, out-of-range
 // fields, empty replays and more than max_replay_steps.
 inline bool from_text(const std::string& text,Replay& out){
  using namespace replay_detail;
@@ -127,6 +138,7 @@ inline bool from_text(const std::string& text,Replay& out){
  };
  auto digits=[](const std::string& v,std::uint64_t max,std::uint64_t& n){
   if(v.empty()||v.size()>20)return false;n=0;
+  if(v.size()>1&&v[0]=='0')return false; // no leading zeros
   for(char c:v){if(c<'0'||c>'9')return false;const std::uint64_t d=std::uint64_t(c-'0');if(n>(max-d)/10)return false;n=n*10+d;}
   return true;
  };
@@ -152,12 +164,12 @@ inline bool from_text(const std::string& text,Replay& out){
   if(t.size()!=fields||r.steps.size()>=max_replay_steps)return false;
   ReplayStep s;std::size_t k=0;
   for(auto& p:s.pads){
-   if(!parse_hexfloat(t[k++],p.lx)||std::abs(p.lx)>1||!is_hex(t[k],8))return false;
+   if(!parse_hexfloat(t[k++],p.lx)||std::abs(p.lx)>1||!is_lower_hex(t[k],8))return false;
    p.buttons=std::uint32_t(std::stoul(t[k++],nullptr,16));
    if(version==1)p.connected=true;
    else{if(t[k]!="0"&&t[k]!="1")return false;p.connected=t[k++]=="1";}
   }
-  if(t[k].size()!=16||!is_hex(t[k],16))return false;
+  if(!is_lower_hex(t[k],16))return false;
   s.hash=std::stoull(t[k],nullptr,16);
   r.steps.push_back(s);
  }
