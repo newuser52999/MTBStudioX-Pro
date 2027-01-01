@@ -8,6 +8,7 @@
 #include "player_sprite.hpp"
 #include "fight_view.hpp"
 #include "fight_movie.hpp"
+#include "fight_arena.hpp"
 #include "cinema_project.hpp"
 #include <tuple>
 #include <QSaveFile>
@@ -679,6 +680,13 @@ public:
   fight_button_->setObjectName("FightButton");
   fight_button_->setToolTip(tr("Enter starts a round. P1: A/D, W, S, F attack, G guard. P2: arrows, K, L. R rematch, Esc stops."));
   side->addWidget(new QLabel(tr("Fight opponent")));side->addWidget(opponent_);side->addWidget(fight_button_);
+  auto* arenaButton=button(tr("🏔 Generate 64-layer arena"),this,[this]{
+   const auto error=generate_arena();
+   Q_EMIT doc_->message(error.isEmpty()?tr("Ember Gorge arena written to all 64 layers (undo restores the old layers)."):error);
+  });
+  arenaButton->setObjectName("GenerateArenaButton");
+  arenaButton->setToolTip(tr("Writes an original 64-layer parallax arena into this stage's layer slots. The fight test can then use it."));
+  side->addWidget(arenaButton);
   // B5: the last recorded bout as a replay movie (full speed + slow-motion
   // finish, verified frame by frame), added to Movie Studio as a take.
   movie_rate_=new QComboBox;movie_rate_->setObjectName("ReplayMovieRate");
@@ -720,6 +728,23 @@ public:
   native_->stop_native();views_->setCurrentWidget(view_);
   return true;
  }
+ // Writes the Ember Gorge layers to a fresh Assets/Arenas folder (never over
+ // existing files) and puts them in the 64 stage slots as one undo step.
+ QString generate_arena(){
+  QDir root(doc_->folder());
+  if(doc_->folder().isEmpty())return tr("Save the project first.");
+  QString rel=QStringLiteral("Assets/Arenas/ember-gorge");
+  for(int n=2;root.exists(rel);++n)rel=QStringLiteral("Assets/Arenas/ember-gorge-%1").arg(n);
+  stage::StageConfig made;QString error;
+  if(!arena::generate(root.absoluteFilePath(rel),made,error)){QDir(root.absoluteFilePath(rel)).removeRecursively();return error;}
+  const bool ok=doc_->apply(tr("Generate 64-layer arena"),[&]{
+   auto config=doc_->session().stage_config();config.layers=made.layers;
+   return doc_->session().update_stage_config(config);
+  });
+  if(!ok){QDir(root.absoluteFilePath(rel)).removeRecursively();return tr("The arena layers could not be applied.");}
+  refresh();
+  return {};
+ }
  // Fight test view. Loads the stored player sheet (never bakes).
  bool set_fighting(bool on){
   if(!on){
@@ -730,7 +755,7 @@ public:
    return true;
   }
   if(play_->running())set_playing(false);
-  fight_->set_roster(player::fight_roster(*doc_));
+  fight_->set_roster(player::fight_roster(*doc_));fight_->set_stage_layers(doc_->session().stage_config());
   fight_->set_cpu(opponent_->currentData().toInt());
   fight_->apply_settings(doc_->state().value("fight").toObject());
   fight_->set_seed(quint64(seed_->value())+1); // the stage generator seed
@@ -748,7 +773,7 @@ public:
   fighting::Replay replay;
   if(!in.open(QIODevice::ReadOnly)||in.size()>64ll*1024*1024||!fighting::from_text(in.readAll().toStdString(),replay)||!replay.bout)
    return tr("The last replay can't be read.");
-  FightView view;view.set_roster(player::fight_roster(*doc_));
+  FightView view;view.set_roster(player::fight_roster(*doc_));view.set_stage_layers(doc_->session().stage_config());
   FightMovieSettings settings;const auto rate=movie_rate_->currentData().toPoint();settings.num=rate.x();settings.den=rate.y();
   QDir root(doc_->folder());root.mkpath("Assets/Movies");
   // A fresh name each time (never overwrite; a second export doesn't fail).
@@ -1053,7 +1078,36 @@ public:
   const bool placing=objects_self_test(log);
   const bool fighter=player_self_test(log);
   const bool fight=fight_self_test(log);
-  return generated&&count==32&&added&&drawn&&played&&persisted&&starts&&placing&&fighter&&fight&&views_->currentWidget()==view_;
+  const bool layered=arena_self_test(log);
+  return generated&&count==32&&added&&drawn&&played&&persisted&&starts&&placing&&fighter&&fight&&layered&&views_->currentWidget()==view_;
+ }
+ // The Generate 64-layer arena button as a user presses it: all 64 slots
+ // filled, the fight view takes them, undo gives the old layers back, a
+ // second press never overwrites the first folder.
+ bool arena_self_test(QString& log){
+  auto* button=findChild<QPushButton*>("GenerateArenaButton");
+  const auto before=doc_->session().stage_config().layers;
+  QDir root(doc_->folder());
+  const bool had=root.exists("Assets/Arenas/ember-gorge");
+  bool ok=button!=nullptr;QString why=ok?QString():QStringLiteral("no button");
+  if(ok){
+   button->click();
+   const auto& after=doc_->session().stage_config().layers;
+   int filled=0;for(const auto& l:after)filled+=QString::fromStdWString(l.path).contains("/Assets/Arenas/ember-gorge");
+   FightView view;view.set_roster(player::fight_roster(*doc_));const int loaded=view.set_stage_layers(doc_->session().stage_config());
+   view.apply_settings(QJsonObject{{"arena","stage"}});
+   button->click(); // second press: a new folder
+   const bool second=root.exists(had?"Assets/Arenas/ember-gorge-3":"Assets/Arenas/ember-gorge-2");
+   doc_->undo_stack()->undo();doc_->undo_stack()->undo();
+   const auto& now=doc_->session().stage_config().layers;bool restored=true;
+   for(std::size_t i=0;i<64;++i)restored=restored&&now[i].path==before[i].path&&now[i].depth==before[i].depth&&now[i].x==before[i].x&&now[i].y==before[i].y&&now[i].visible==before[i].visible;
+   ok=filled==64&&loaded==64&&view.arena_id()=="stage"&&second&&restored;
+   why=QStringLiteral("%1 of 64 slots, fight view %2 layers, second press new folder %3, undo restores %4").arg(filled).arg(loaded).arg(second?"yes":"NO").arg(restored?"yes":"NO");
+   if(!had)QDir(root.absoluteFilePath("Assets/Arenas/ember-gorge")).removeRecursively();
+   QDir(root.absoluteFilePath(had?"Assets/Arenas/ember-gorge-3":"Assets/Arenas/ember-gorge-2")).removeRecursively();
+  }
+  log+=QStringLiteral("Stage: 64-layer arena %1 - %2\n").arg(ok?"ok":"FAILED",why);
+  return ok;
  }
  // Fighting game through the real view and keys, as a player would: title,
  // options, fighter and arena select, a best-of-three bout with pause,
@@ -1189,7 +1243,7 @@ public:
   if(again!=recorded||!fighting::from_text(bytes.toStdString(),loaded)||fighting::verify_bout(loaded,vc)!=-1)return fail("replay after reopen");
   // Review: prove persistence with a fresh view fed only the reloaded state.
   {
-   FightView fresh;fresh.set_roster(player::fight_roster(*doc_));
+   FightView fresh;fresh.set_roster(player::fight_roster(*doc_));fresh.set_stage_layers(doc_->session().stage_config());
    fresh.apply_settings(doc_->state().value("fight").toObject());
    if(fresh.arena_id()!="night"||fresh.settings().value("seconds").toInt()!=30||fresh.key_for(1,FightView::Attack)!=Qt::Key_J||(baked&&fresh.name(1)!="Kestrel"))
     return fail("fight settings after reopen");

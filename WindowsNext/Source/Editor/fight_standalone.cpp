@@ -7,6 +7,7 @@
 #include "fight_view.hpp"
 #include "player_sprite.hpp"
 #include "fight_movie.hpp"
+#include "fight_arena.hpp"
 #include "cinema_project.hpp"
 #include <QCryptographicHash>
 #include <QJsonObject>
@@ -29,6 +30,7 @@ namespace {
 bool load(EditorDocument& doc,FightView& view,const QString& project,QString& why){
  if(!doc.open(project,false)){why=doc.last_error();return false;}
  view.set_roster(player::fight_roster(doc));
+ view.set_stage_layers(doc.session().stage_config());
  view.apply_settings(doc.state().value("fight").toObject());
  return true;
 }
@@ -197,32 +199,161 @@ int fight_movie_check(const QString& project,const QString& folder){
 
 // --fight-bench <project> <folder> [WxH]: paint cost of a bout at a target
 // resolution (default 3840x2160) against the 120 Hz budget (8.33 ms).
-int fight_bench(const QString& project,const QString& folder,const QString& size){
+int fight_bench(const QString& project,const QString& folder,const QString& size,const QString& arenaId){
  QDir out(folder);if(folder.isEmpty()||!out.mkpath("."))return 1;
+ const QString tag=arenaId.isEmpty()?QStringLiteral("default"):arenaId;
  QFile reportFile(out.absoluteFilePath("fight-bench.txt"));
- if(!reportFile.open(QIODevice::WriteOnly|QIODevice::Truncate))return 1;
+ if(!reportFile.open(QIODevice::WriteOnly|QIODevice::Append))return 1;
  QTextStream log(&reportFile);
  EditorDocument doc;FightView view;QString why;
  const bool opened=load(doc,view,project,why);
  if(!opened){log<<"FAIL open "<<why<<Qt::endl;return 2;}
+ if(!arenaId.isEmpty()){view.apply_settings(QJsonObject{{"arena",arenaId}});if(view.arena_id()!=arenaId){log<<"FAIL arena "<<arenaId<<" not available"<<Qt::endl;return 3;}}
  const auto parts=size.split('x');
  const QSize target(parts.value(0).toInt()>0?parts.value(0).toInt():3840,parts.value(1).toInt()>0?parts.value(1).toInt():2160);
  view.resize(target);view.open();view.stop();
  auto key=[&](int k){for(bool d:{true,false}){QKeyEvent e(d?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(&view,&e);}};
  key(Qt::Key_Return);key(Qt::Key_Return);key(Qt::Key_Return);
  QImage frame(target,QImage::Format_ARGB32_Premultiplied);
- std::vector<double> paint;
- for(int i=0;i<1200&&!view.finished();++i){
-  view.advance();
-  if(i%4==0){QElapsedTimer t;t.start();{QPainter p(&frame);view.render(&p);}paint.push_back(t.nsecsElapsed()/1e6);}
-  if(i==600)frame.save(out.absoluteFilePath("fight-bench.png"));
+ std::vector<double> paint,total;
+ // One presented frame = the simulation steps due (100 Hz sim, 120 Hz frames:
+ // 0 or 1 step) plus drawing. Drawing is also reported on its own.
+ double due=0;
+ for(int i=0;i<1440&&!view.finished();++i){
+  QElapsedTimer all;all.start();
+  due+=100.0/120.0;while(due>=1){view.advance();due-=1;}
+  QElapsedTimer t;t.start();{QPainter p(&frame);view.render(&p);}
+  paint.push_back(t.nsecsElapsed()/1e6);total.push_back(all.nsecsElapsed()/1e6);
+  if(i==720)frame.save(out.absoluteFilePath(QStringLiteral("fight-bench-%1-%2x%3.png").arg(tag).arg(target.width()).arg(target.height())));
  }
- std::sort(paint.begin(),paint.end());
  const double budget=1000.0/120;
- unsigned over=0;for(double v:paint)over+=v>budget;
- log<<QStringLiteral("%1x%2 software QPainter: paint median %3 ms, p95 %4 ms, p99 %5 ms, worst %6 ms; %7 of %8 frames over the 120 Hz budget (%9 ms)")
-  .arg(target.width()).arg(target.height()).arg(paint[paint.size()/2],0,'f',2).arg(paint[paint.size()*95/100],0,'f',2).arg(paint[paint.size()*99/100],0,'f',2)
-  .arg(paint.back(),0,'f',2).arg(over).arg(paint.size()).arg(budget,0,'f',2)<<Qt::endl;
+ auto line=[&](std::vector<double> v,const char* what){
+  std::sort(v.begin(),v.end());unsigned over=0;for(double x:v)over+=x>budget;
+  return QStringLiteral("%1 median %2 ms, p95 %3, p99 %4, worst %5; %6 of %7 over %8 ms")
+   .arg(what).arg(v[v.size()/2],0,'f',2).arg(v[v.size()*95/100],0,'f',2).arg(v[v.size()*99/100],0,'f',2).arg(v.back(),0,'f',2).arg(over).arg(v.size()).arg(budget,0,'f',2);
+ };
+ log<<QStringLiteral("%1x%2 arena %3 (software QPainter, %4 stage layers): ").arg(target.width()).arg(target.height()).arg(tag).arg(view.stage_layer_count())
+    <<line(paint,"draw")<<" | "<<line(total,"frame")<<Qt::endl;
  return 0;
+}
+}
+
+namespace mtb::editor {
+namespace {
+double luminance(QRgb c){
+ auto lin=[](int v){const double x=v/255.0;return x<=0.04045?x/12.92:std::pow((x+0.055)/1.055,2.4);};
+ return 0.2126*lin(qRed(c))+0.7152*lin(qGreen(c))+0.0722*lin(qBlue(c));
+}
+QByteArray file_hash(const QString& f){QFile in(f);if(!in.open(QIODevice::ReadOnly))return {};return QCryptographicHash::hash(in.readAll(),QCryptographicHash::Sha256).toHex();}
+}
+
+int arena_check(const QString& project,const QString& folder){
+ QDir out(folder);if(folder.isEmpty()||!out.mkpath("."))return 1;
+ QFile reportFile(out.absoluteFilePath("arena-check.txt"));
+ if(!reportFile.open(QIODevice::WriteOnly|QIODevice::Truncate))return 1;
+ QTextStream log(&reportFile);int failures=0;
+ auto check=[&](bool ok,const QString& what){log<<(ok?"PASS ":"FAIL ")<<what<<Qt::endl;if(!ok)++failures;return ok;};
+ stage::StageConfig made;std::vector<QByteArray> hashes;
+ QString folderRel;
+ {
+  EditorDocument doc;
+  if(!check(doc.open(project,false),"open "+project))return 2;
+  QDir root(doc.folder());folderRel="Assets/Arenas/ember-gorge";
+  for(int n=2;root.exists(folderRel);++n)folderRel=QStringLiteral("Assets/Arenas/ember-gorge-%1").arg(n);
+  QString error;QElapsedTimer t;t.start();
+  // Timed before the message is built (argument order is unspecified).
+  const bool generated=arena::generate(root.absoluteFilePath(folderRel),made,error);const qint64 ms=t.elapsed();
+  if(!check(generated,QStringLiteral("generated 64 layers in %1 ms %2").arg(ms).arg(error)))return 3;
+  qint64 bytes=0;for(const auto& l:made.layers){const auto f=QString::fromStdWString(l.path);hashes.push_back(file_hash(f));bytes+=QFileInfo(f).size();}
+  log<<"     layer files: "<<bytes/1024<<" KiB on disk"<<Qt::endl;
+  const auto before=doc.session().stage_config();
+  check(doc.apply("Generate 64-layer arena",[&]{auto c=doc.session().stage_config();c.layers=made.layers;return doc.session().update_stage_config(c);}),"applied to the stage as one step");
+  check(doc.save(),"project saved");
+  (void)before;
+ }
+ {
+  EditorDocument doc;
+  check(doc.open(project,false),"reopened");
+  const auto& got=doc.session().stage_config().layers;int same=0,files=0,filled=0;
+  for(std::size_t i=0;i<64;++i){
+   const auto& a=got[i];const auto& b=made.layers[i];
+   filled+=!a.path.empty();
+   same+=a.path==b.path&&a.depth==b.depth&&a.x==b.x&&a.y==b.y&&a.visible==b.visible;
+   files+=file_hash(QString::fromStdWString(a.path))==hashes[i];
+  }
+  check(filled==64&&same==64&&files==64,QStringLiteral("after reopen: %1 of 64 slots filled, %2 settings identical, %3 image files unchanged").arg(filled).arg(same).arg(files));
+  // The fight view with those layers.
+  FightView view;view.set_roster(player::fight_roster(doc));
+  const int loaded=view.set_stage_layers(doc.session().stage_config());
+  check(loaded==64,QStringLiteral("fight view loaded %1 layers").arg(loaded));
+  view.apply_settings(QJsonObject{{"arena","stage"}});
+  check(view.arena_id()=="stage","arena 'stage' selectable");
+  // Edge coverage at and between the camera limits, 1080p and 4K.
+  for(QSize size:{QSize(1920,1080),QSize(3840,2160)}){
+   int worst=0;double at=0;
+   for(double c:{-arena::camera_limit,-arena::camera_limit/2,0.0,arena::camera_limit/2,arena::camera_limit,-arena::camera_limit-1e-9}){
+    const QImage img=view.stage_image(size,c);int gaps=0;
+    for(int y=0;y<img.height();y+=1){const QRgb* row=reinterpret_cast<const QRgb*>(img.constScanLine(y));for(int x=0;x<img.width();++x)gaps+=qAlpha(row[x])<255;}
+    if(gaps>worst){worst=gaps;at=c;}
+    if(c==arena::camera_limit&&size.width()==3840)img.save(out.absoluteFilePath("arena-4k-camera-right.png"));
+   }
+   check(worst==0,QStringLiteral("%1x%2: no uncovered pixels at camera -480, -240, 0, 240, 480%3").arg(size.width()).arg(size.height()).arg(worst?QStringLiteral(" (%1 at %2)").arg(worst).arg(at):QString()));
+  }
+  { // The fast path (culling + tiles) against drawing every layer whole.
+   int differ=0;QString where;
+   for(double c:{-arena::camera_limit,-317.3,-0.5,0.0,123.4,arena::camera_limit}){
+    const QImage a=view.stage_image(QSize(1920,1080),c),b=view.stage_reference(c);
+    if(a!=b){++differ;where+=QStringLiteral(" %1").arg(c);}
+   }
+   check(differ==0,QStringLiteral("culled, tiled drawing identical to drawing all 64 layers at 6 camera positions%1").arg(differ?" (differs at"+where+")":QString()));
+  }
+  check(arena::camera_for(-1000)==-arena::camera_limit&&arena::camera_for(5000)==arena::camera_limit&&arena::camera_for(320)==0,"camera clamps at +/-480 and centres at the stage middle");
+  // A bout by keys at 4K: camera stays in limits, then fighter contrast.
+  const QSize k4(3840,2160);view.resize(k4);view.open();view.stop();
+  auto key=[&](int k){for(bool d:{true,false}){QKeyEvent e(d?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(&view,&e);}};
+  key(Qt::Key_Return);key(Qt::Key_Return);key(Qt::Key_Return);
+  double lo=1e9,hi=-1e9;
+  for(int i=0;i<600&&!view.finished();++i){view.advance();lo=std::min(lo,view.camera_x());hi=std::max(hi,view.camera_x());}
+  check(lo>=-arena::camera_limit&&hi<=arena::camera_limit,QStringLiteral("camera during 600 steps of play: %1 to %2").arg(lo,0,'f',1).arg(hi,0,'f',1));
+  QImage frame(k4,QImage::Format_ARGB32_Premultiplied);{QPainter p(&frame);view.render(&p);}
+  frame.save(out.absoluteFilePath("arena-4k.png"));
+  const QImage bg=view.stage_image(k4,view.camera_x());bg.save(out.absoluteFilePath("arena-4k-stage-only.png"));
+  // Fighter pixels = where the frame differs from the bare stage, inside the
+  // play band (below the HUD, above the floor line).
+  std::vector<double> ratios;
+  for(int y=int(k4.height()*0.22);y<int(k4.height()*arena::floor_y/arena::logical_height);++y)for(int x=0;x<k4.width();x+=2){
+   const QRgb f=frame.pixel(x,y),b=bg.pixel(x,y);
+   if(std::abs(qRed(f)-qRed(b))+std::abs(qGreen(f)-qGreen(b))+std::abs(qBlue(f)-qBlue(b))<24)continue;
+   const double lf=luminance(f),lb=luminance(b);ratios.push_back((std::max(lf,lb)+0.05)/(std::min(lf,lb)+0.05));
+  }
+  std::sort(ratios.begin(),ratios.end());
+  const double median=ratios.empty()?0:ratios[ratios.size()/2];
+  std::size_t above=0;for(double r:ratios)above+=r>=3;
+  log<<QStringLiteral("     every fighter pixel vs the arena behind it: %1 pixels, median %2:1, %3% at 3:1 or more (information)")
+   .arg(ratios.size()).arg(median,0,'f',2).arg(ratios.empty()?0:100.0*above/ratios.size(),0,'f',1)<<Qt::endl;
+  // Silhouette readability: the fighters drawn alone give the real outline;
+  // 2 px inside it (the rim on this arena) against the arena 3 px outside.
+  view.set_arena_hidden(true);
+  QImage alone(k4,QImage::Format_ARGB32_Premultiplied);alone.fill(Qt::transparent);{QPainter p(&alone);view.render(&p,QPoint(),QRegion(),QWidget::DrawChildren);} // no window background
+  view.set_arena_hidden(false);
+  auto inside=[&](int x,int y){return qAlpha(alone.pixel(x,y))>=128;};
+  std::vector<double> edge;
+  const int y0=int(k4.height()*0.22),y1=int(k4.height()*arena::floor_y/arena::logical_height)-4;
+  for(int y=y0;y<y1;y+=2)for(int x=1;x<k4.width()-1;++x){
+   if(inside(x,y)==inside(x-1,y))continue;
+   const int dir=inside(x,y)?1:-1,edgeIn=inside(x,y)?x:x-1,edgeOut=inside(x,y)?x-1:x;
+   const int in=std::clamp(edgeIn+2*dir,0,k4.width()-1),outside=std::clamp(edgeOut-3*dir,0,k4.width()-1);
+   if(!inside(in,y)||inside(outside,y))continue; // a gap too thin to measure
+   const double lf=luminance(frame.pixel(in,y)),lb=luminance(frame.pixel(outside,y));
+   edge.push_back((std::max(lf,lb)+0.05)/(std::min(lf,lb)+0.05));
+  }
+  std::sort(edge.begin(),edge.end());
+  std::size_t edgeAbove=0;for(double r:edge)edgeAbove+=r>=3;
+  const double share=edge.empty()?0:100.0*edgeAbove/edge.size();
+  check(!edge.empty()&&share>=90,QStringLiteral("fighter outline readability: %1 outline points, median %2:1, %3% at 3:1 or more (needs 90%)")
+   .arg(edge.size()).arg(edge.empty()?0:edge[edge.size()/2],0,'f',2).arg(share,0,'f',1));
+ }
+ log<<(failures?"ARENA CHECK FAILED ":"ARENA CHECK PASSED ")<<failures<<Qt::endl;
+ return failures?4:0;
 }
 }

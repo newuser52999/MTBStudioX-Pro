@@ -57,8 +57,10 @@ int main(int argc,char** argv){
  parser.addOption(play_fight_check);
  QCommandLineOption fight_movie_check("fight-movie-check","On a disposable project copy: play a bout, export and verify replay movies: <project> with the folder as the next argument.","project");
  parser.addOption(fight_movie_check);
- QCommandLineOption fight_bench("fight-bench","Measure fight painting at a resolution: <project> <folder> [WxH].","project");
+ QCommandLineOption fight_bench("fight-bench","Measure fight frames at a resolution: <project> <folder> [WxH] [arena id, e.g. stage].","project");
  parser.addOption(fight_bench);
+ QCommandLineOption arena_check("arena-check","Generate and check the 64-layer arena in a project copy: <project> <folder>.","project");
+ parser.addOption(arena_check);
  QCommandLineOption creator_test("creator-test","Design a fighter in Character Studio, store takes and check outfit revisions.","folder");
  parser.addOption(creator_test);
  QCommandLineOption startup_check(QStringLiteral("startup-check"),QStringLiteral("Print the time until the first window is painted, then exit."));
@@ -92,7 +94,8 @@ int main(int argc,char** argv){
  if(parser.isSet(play_fight))return mtb::editor::play_fight(parser.value(play_fight));
  if(parser.isSet(play_fight_check))return mtb::editor::play_fight_check(parser.value(play_fight_check),parser.positionalArguments().value(0));
  if(parser.isSet(fight_movie_check))return mtb::editor::fight_movie_check(parser.value(fight_movie_check),parser.positionalArguments().value(0));
- if(parser.isSet(fight_bench))return mtb::editor::fight_bench(parser.value(fight_bench),parser.positionalArguments().value(0),parser.positionalArguments().value(1));
+ if(parser.isSet(arena_check))return mtb::editor::arena_check(parser.value(arena_check),parser.positionalArguments().value(0));
+ if(parser.isSet(fight_bench))return mtb::editor::fight_bench(parser.value(fight_bench),parser.positionalArguments().value(0),parser.positionalArguments().value(1),parser.positionalArguments().value(2));
  if(parser.isSet(creator_test))return mtb::editor::cinema::creator_test(parser.value(creator_test));
  if(parser.isSet(cinema_test))return mtb::editor::cinema::test(parser.value(cinema_test),0);
  const qint64 app_ms=since_start.elapsed();
