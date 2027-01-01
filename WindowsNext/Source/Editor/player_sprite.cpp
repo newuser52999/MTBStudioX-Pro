@@ -154,4 +154,18 @@ QImage load_sheet(const EditorDocument& doc,QString& note,bool* stale){
  }
  return sheet;
 }
+
+std::vector<FighterEntry> fight_roster(const EditorDocument& doc){
+ std::vector<FighterEntry> out;
+ QString note;
+ const auto sheet=load_sheet(doc,note);
+ const auto s=selection(doc);
+ if(!sheet.isNull()){
+  QString id=safe_name(s.name).toLower().left(24);
+  if(id=="explorer"||id.isEmpty())id="studio-"+id;
+  out.push_back({id,s.name,sheet});
+ }
+ out.push_back({"explorer",QObject::tr("Explorer"),{}});
+ return out;
+}
 }

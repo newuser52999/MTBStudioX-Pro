@@ -469,6 +469,18 @@ bool EditorDocument::export_package(QString* out_folder){
   QDir().mkpath(QFileInfo(to).absolutePath());
   if(QFile::copy(from,to))++copied;
  }
+ // Fighting: the Stage player sheet and replays are project files, not
+ // registered assets; copy them so an exported game plays as authored.
+ int fight_files=0;
+ for(const char* sub:{"Assets/Player","Assets/Replays"}){
+  const QDir from(root.absoluteFilePath(sub));
+  if(!from.exists())continue;
+  for(const auto& info:from.entryInfoList(QDir::Files|QDir::NoSymLinks)){
+   const QString to=target.absoluteFilePath(QString(sub)+"/"+info.fileName());
+   QDir().mkpath(QFileInfo(to).absolutePath());
+   if(QFile::copy(info.absoluteFilePath(),to))++fight_files;
+  }
+ }
  bool has_layers=false;
  for(const auto& l:session_.stage_config().layers)if(!l.path.empty())has_layers=true;
  if(has_layers){
@@ -483,7 +495,7 @@ bool EditorDocument::export_package(QString* out_folder){
   {"assets",int(session_.assets().records().size())},{"asset_files_copied",copied},
   {"stage_objects",int(session_.stage_objects().size())},
   {"timeline_clips",int(session_.media_timeline().clips().size())},
-  {"dialogue_lines",int(session_.dialogue().size())},
+  {"dialogue_lines",int(session_.dialogue().size())},{"fight_files",fight_files},
   {"exported",QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
  QSaveFile m(target.absoluteFilePath("manifest.json"));
  if(!m.open(QIODevice::WriteOnly)||m.write(QJsonDocument(manifest).toJson())<0||!m.commit())return fail(tr("Writing the export manifest failed."));

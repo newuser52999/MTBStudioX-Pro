@@ -1,138 +1,309 @@
 #include "fight_view.hpp"
+#include <QJsonArray>
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QLinearGradient>
 #include <QPainter>
 #include <cmath>
 
 namespace mtb::editor {
 namespace buttons=fighting::preview_buttons;
+namespace {
+const char* action_names[]={"left","right","up","down","attack","guard"};
+const int default_keys[2][FightView::ActionCount]={{Qt::Key_A,Qt::Key_D,Qt::Key_W,Qt::Key_S,Qt::Key_F,Qt::Key_G},
+                                                   {Qt::Key_Left,Qt::Key_Right,Qt::Key_Up,Qt::Key_Down,Qt::Key_K,Qt::Key_L}};
+// Controller defaults (XInput / SDL layout): d-pad, A attacks, X guards.
+const std::uint32_t default_pad[FightView::ActionCount]={0x4,0x8,0x1,0x2,0x1000,0x4000};
+QStringList option_lines(int seconds,int need,int cpu){
+ return {QObject::tr("Versus CPU"),QObject::tr("Versus player 2"),
+  QObject::tr("CPU level: %1").arg(cpu<0?2:cpu),
+  QObject::tr("Round time: %1").arg(seconds?QString::number(seconds)+"s":QObject::tr("none")),
+  QObject::tr("Rounds: best of %1").arg(2*need-1),QObject::tr("Controls")};
+}
+}
+
+const std::vector<ArenaEntry>& FightView::arenas(){
+ static const std::vector<ArenaEntry> list{
+  {"dusk",QObject::tr("Dusk Ridge"),QColor(28,32,58),QColor(190,110,80),QColor(60,46,70),QColor(84,78,74)},
+  {"night",QObject::tr("Night Harbour"),QColor(6,10,26),QColor(30,52,96),QColor(18,26,44),QColor(46,50,58)},
+  {"dawn",QObject::tr("Dawn Terrace"),QColor(120,160,210),QColor(250,210,160),QColor(110,140,120),QColor(150,128,100)}};
+ return list;
+}
 
 FightView::FightView(QWidget* parent):QWidget(parent){
  setFocusPolicy(Qt::StrongFocus);
  setMinimumSize(480,270);
  timer_.setTimerType(Qt::PreciseTimer);
  connect(&timer_,&QTimer::timeout,this,&FightView::tick);
- set_fighters({},tr("Player 1"),{},tr("Player 2"));
- fighting::reset_match(match_,replay_.config);
+ for(int p=0;p<2;++p)for(int a=0;a<ActionCount;++a){keys_[p][a]=default_keys[p][a];padButtons_[p][a]=default_pad[a];}
+ set_roster({});
+ fighting::start_bout(bout_,config_,rules_);
 }
 
-void FightView::set_fighters(const QImage& one,const QString& name1,const QImage& two,const QString& name2){
- sheets_[0]=one.isNull()?QImage(":/editor/ember.png"):one;
- sheets_[1]=two.isNull()?QImage(":/editor/ember.png"):two;
- names_[0]=name1;names_[1]=name2;update();
+void FightView::set_roster(const std::vector<FighterEntry>& fighters){
+ roster_=fighters;
+ if(roster_.empty())roster_.push_back({"explorer",tr("Explorer"),{}});
+ for(auto& f:roster_)if(f.sheet.isNull())f.sheet=QImage(":/editor/ember.png");
+ for(auto& p:pick_)p=std::clamp(p,0,int(roster_.size())-1);
+ update();
 }
 
-void FightView::set_cpu(int level){cpuLevel_=std::clamp(level,-1,3);}
+QString FightView::name(unsigned player)const{return player>=1&&player<=2?roster_[std::size_t(pick_[player-1])].name:QString();}
+QString FightView::fighter_id(unsigned player)const{return player>=1&&player<=2?roster_[std::size_t(pick_[player-1])].id:QString();}
 
-bool FightView::start_round(){
- replay_=fighting::Replay{};
- replay_.seed=seed_;replay_.cpu[1]=cpuLevel_;
- if(!fighting::reset_match(match_,replay_.config))return false;
- started_=true;pending_=0;clock_.start();lastNs_=0;timer_.start(8);setFocus();
- Q_EMIT status_changed(tr("Round started: %1 vs %2").arg(names_[0],names_[1]));
- update();return true;
+QJsonObject FightView::settings()const{
+ QJsonObject keys;
+ for(int p=0;p<2;++p){QJsonObject k,b;for(int a=0;a<ActionCount;++a){k[action_names[a]]=keys_[p][a];b[action_names[a]]=double(padButtons_[p][a]);}
+  keys[QString("p%1").arg(p+1)]=k;keys[QString("pad%1").arg(p+1)]=b;}
+ return {{"p1",fighter_id(1)},{"p2",fighter_id(2)},{"arena",arena_id()},{"cpu",cpuLevel_},
+         {"seconds",int(rules_.round_seconds)},{"need",int(rules_.rounds_to_win)},{"controls",keys}};
 }
 
+void FightView::apply_settings(const QJsonObject& o){
+ auto find=[&](const QString& id,int fallback){for(std::size_t i=0;i<roster_.size();++i)if(roster_[i].id==id)return int(i);return fallback;};
+ pick_[0]=find(o.value("p1").toString(),pick_[0]);pick_[1]=find(o.value("p2").toString(),pick_[1]);
+ for(std::size_t i=0;i<arenas().size();++i)if(arenas()[i].id==o.value("arena").toString())arena_=int(i);
+ if(o.contains("cpu"))set_cpu(o.value("cpu").toInt());
+ const int s=o.value("seconds").toInt(int(rules_.round_seconds)),n=o.value("need").toInt(int(rules_.rounds_to_win));
+ if(s==0||s==30||s==60||s==99)rules_.round_seconds=unsigned(s);
+ if(n>=1&&n<=3){rules_.rounds_to_win=unsigned(n);rules_.max_rounds=unsigned(2*n+1);}
+ const auto controls=o.value("controls").toObject();
+ for(int p=0;p<2;++p){
+  const auto k=controls.value(QString("p%1").arg(p+1)).toObject(),b=controls.value(QString("pad%1").arg(p+1)).toObject();
+  for(int a=0;a<ActionCount;++a){
+   const int key=k.value(action_names[a]).toInt(0);if(key>0&&key<0x02000000)keys_[p][a]=key;
+   const double bit=b.value(action_names[a]).toDouble(0);if(bit>0&&bit<=double(0xffffffffu))padButtons_[p][a]=std::uint32_t(bit);
+  }
+ }
+ update();
+}
+
+void FightView::open(){screen_=Screen::Title;menu_=0;clock_.start();lastNs_=0;timer_.start(8);setFocus();update();
+ Q_EMIT status_changed(tr("Fight: choose a mode (arrows, Enter)"));}
 void FightView::stop(){timer_.stop();held_.clear();}
-void FightView::leave(){stop();started_=false;update();}
+void FightView::leave(){stop();screen_=Screen::Title;menu_=0;update();}
+void FightView::set_pad(unsigned player,const input::GamepadState& pad){if(player>=1&&player<=2)pads_[player-1]=pad;}
 
-bool FightView::round_over()const{
- return started_&&const_cast<fighting::MatchState&>(match_).stage.match().roster().round().state()!=fighting::RoundState::Fighting;
-}
-unsigned FightView::winner()const{
- const auto s=const_cast<fighting::MatchState&>(match_).stage.match().roster().round().state();
- return s==fighting::RoundState::TeamOneWins?1:s==fighting::RoundState::TeamTwoWins?2:0;
-}
-
-input::GamepadState FightView::keyboard(unsigned player)const{
+input::GamepadState FightView::resolved(unsigned player)const{
  input::GamepadState p;p.connected=true;
- auto down=[&](int k){return held_.count(k)!=0;};
- const bool one=player==1;
- const bool l=down(one?Qt::Key_A:Qt::Key_Left),r=down(one?Qt::Key_D:Qt::Key_Right);
- p.lx=(r?1:0)-(l?1:0);
- if(l)p.buttons|=std::uint32_t(buttons::back);
- if(r)p.buttons|=std::uint32_t(buttons::forward);
- if(down(one?Qt::Key_W:Qt::Key_Up))p.buttons|=std::uint32_t(buttons::up);
- if(down(one?Qt::Key_S:Qt::Key_Down))p.buttons|=std::uint32_t(buttons::down);
- if(down(one?Qt::Key_F:Qt::Key_K))p.buttons|=std::uint32_t(buttons::attack);
- if(down(one?Qt::Key_G:Qt::Key_L))p.buttons|=std::uint32_t(buttons::guard);
+ if(player<1||player>2)return p;
+ const unsigned i=player-1;
+ auto act=[&](Action a){return held_.count(keys_[i][a])!=0||(pads_[i].connected&&(pads_[i].buttons&padButtons_[i][a])!=0);};
+ double axis=(act(Right)?1:0)-(act(Left)?1:0);
+ if(pads_[i].connected&&std::isfinite(pads_[i].lx)&&std::abs(pads_[i].lx)>0.3&&axis==0)axis=std::clamp(pads_[i].lx,-1.0,1.0);
+ p.lx=axis;
+ if(axis<0)p.buttons|=std::uint32_t(buttons::back);
+ if(axis>0)p.buttons|=std::uint32_t(buttons::forward);
+ if(act(Up))p.buttons|=std::uint32_t(buttons::up);
+ if(act(Down))p.buttons|=std::uint32_t(buttons::down);
+ if(act(Attack))p.buttons|=std::uint32_t(buttons::attack);
+ if(act(Guard))p.buttons|=std::uint32_t(buttons::guard);
  return p;
 }
 
-bool FightView::advance(const input::GamepadState& one,const input::GamepadState* two){
- if(!started_)return false;
+void FightView::start_bout(){
+ replay_=fighting::Replay{};
+ replay_.bout=true;replay_.rules=rules_;replay_.seed=seed_;replay_.cpu[1]=cpuLevel_;
+ replay_.fighter[0]=fighter_id(1).toStdString();replay_.fighter[1]=fighter_id(2).toStdString();replay_.arena=arena_id().toStdString();
+ for(auto& f:replay_.fighter)if(!fighting::valid_replay_id(f))f="fighter";
+ fighting::start_bout(bout_,config_,rules_);
+ screen_=Screen::Bout;pending_=0;
+ Q_EMIT status_changed(tr("%1 vs %2 - %3").arg(name(1),name(2),arenas()[std::size_t(arena_)].name));
+}
+
+bool FightView::advance(){
+ if(screen_!=Screen::Bout)return false;
  const fighting::CpuOpponent cpu{seed_,unsigned(std::max(cpuLevel_,0))};
- const auto p2=two?*two:cpuLevel_>=0?cpu.pad(match_,2):keyboard(2);
- const bool ok=fighting::record_step(match_,replay_,{one,p2});
- if(round_over()){
-  timer_.stop();
-  Q_EMIT status_changed(tr("K.O. - %1 wins. Press R for a rematch.").arg(names_[winner()==1?0:1]));
+ const auto p2=cpuLevel_>=0?cpu.pad(bout_.match,2):resolved(2);
+ const bool ok=fighting::record_bout_step(bout_,replay_,{resolved(1),p2});
+ if(bout_.phase==fighting::BoutPhase::Finished){
+  screen_=Screen::Results;menu_=0;
+  Q_EMIT status_changed(bout_.bout_winner?tr("%1 wins the bout %2-%3").arg(name(bout_.bout_winner)).arg(bout_.wins[0]).arg(bout_.wins[1]):tr("Drawn bout"));
+  Q_EMIT bout_finished();
  }
  return ok;
 }
 
 void FightView::tick(){
- // nsecsElapsed keeps the sub-millisecond remainder (restart() rounds to ms).
  const qint64 now=clock_.nsecsElapsed();
  pending_+=std::min((now-lastNs_)/1e9,0.08);lastNs_=now;
- for(int n=0;n<8&&pending_>=replay_.config.dt&&!round_over();++n){pending_-=replay_.config.dt;advance(keyboard(1));}
+ for(int n=0;n<8&&pending_>=config_.dt&&screen_==Screen::Bout;++n){pending_-=config_.dt;advance();}
+ if(screen_!=Screen::Bout)pending_=0;
  update();
+}
+
+void FightView::menu_key(int key){
+ const bool up=key==Qt::Key_Up||key==Qt::Key_W,down=key==Qt::Key_Down||key==Qt::Key_S;
+ const bool left=key==Qt::Key_Left||key==Qt::Key_A,right=key==Qt::Key_Right||key==Qt::Key_D;
+ const bool enter=key==Qt::Key_Return||key==Qt::Key_Enter,back=key==Qt::Key_Escape||key==Qt::Key_Backspace;
+ switch(screen_){
+ case Screen::Title:{
+  const int items=6;
+  if(up)menu_=(menu_+items-1)%items;
+  if(down)menu_=(menu_+1)%items;
+  if(back){Q_EMIT stop_requested();return;}
+  if(menu_==2&&(left||right||enter))set_cpu((std::max(cpuLevel_,0)+(left?3:1))%4);
+  if(menu_==3&&(left||right||enter)){const int opts[]={30,60,99,0};int i=0;while(i<4&&opts[i]!=int(rules_.round_seconds))++i;rules_.round_seconds=unsigned(opts[(i+(left?3:1))%4]);}
+  if(menu_==4&&(left||right||enter)){rules_.rounds_to_win=rules_.rounds_to_win%3+1;rules_.max_rounds=2*rules_.rounds_to_win+1;}
+  if(enter&&menu_<=1){
+   if(menu_==1)cpuLevel_=-1;else if(cpuLevel_<0)cpuLevel_=2;
+   screen_=Screen::Select;selecting_=0;
+   const int n=int(roster_.size());
+   if(n>1&&pick_[1]==pick_[0])pick_[1]=(pick_[0]+1)%n; // show the real opponent from the start
+  }
+  if(enter&&menu_==5){screen_=Screen::Controls;menu_=0;remapping_=-1;}
+  if(menu_>=2&&menu_<=4&&(left||right||enter))Q_EMIT settings_changed();
+  break;}
+ case Screen::Controls:{
+  const int items=2*ActionCount+1;
+  if(remapping_>=0){keys_[remapping_/ActionCount][remapping_%ActionCount]=key;remapping_=-1;Q_EMIT settings_changed();break;}
+  if(up)menu_=(menu_+items-1)%items;
+  if(down)menu_=(menu_+1)%items;
+  if(back||(enter&&menu_==items-1)){screen_=Screen::Title;menu_=5;break;}
+  if(enter)remapping_=menu_;
+  break;}
+ case Screen::Select:{
+  const int n=int(roster_.size());
+  if(left)pick_[std::size_t(selecting_)]=(pick_[std::size_t(selecting_)]+n-1)%n;
+  if(right)pick_[std::size_t(selecting_)]=(pick_[std::size_t(selecting_)]+1)%n;
+  if(back){screen_=Screen::Title;break;}
+  if(enter){if(selecting_==0&&cpuLevel_<0)selecting_=1;else{if(cpuLevel_>=0&&n>1&&pick_[1]==pick_[0])pick_[1]=(pick_[0]+1)%n;screen_=Screen::Arena;}Q_EMIT settings_changed();}
+  break;}
+ case Screen::Arena:{
+  const int n=int(arenas().size());
+  if(left)arena_=(arena_+n-1)%n;
+  if(right)arena_=(arena_+1)%n;
+  if(back){screen_=Screen::Select;selecting_=0;break;}
+  if(enter){Q_EMIT settings_changed();start_bout();}
+  break;}
+ case Screen::Paused:{
+  if(up)menu_=(menu_+2)%3;
+  if(down)menu_=(menu_+1)%3;
+  if(key==Qt::Key_P||back){screen_=Screen::Bout;break;}
+  if(enter){if(menu_==0)screen_=Screen::Bout;else if(menu_==1)start_bout();else{screen_=Screen::Title;menu_=0;}}
+  break;}
+ case Screen::Results:{
+  if(up||down)menu_=1-menu_;
+  if(enter){if(menu_==0)start_bout();else{screen_=Screen::Title;menu_=0;}}
+  break;}
+ case Screen::Bout:break;
+ }
 }
 
 void FightView::keyPressEvent(QKeyEvent* e){
  if(e->isAutoRepeat())return;
- if(e->key()==Qt::Key_Escape){Q_EMIT stop_requested();return;}
- if(e->key()==Qt::Key_Return||e->key()==Qt::Key_Enter){if(!started_||round_over())start_round();return;}
- if(e->key()==Qt::Key_R){start_round();return;}
- held_.insert(e->key());
+ if(screen_==Screen::Bout){
+  if(e->key()==Qt::Key_P||e->key()==Qt::Key_Escape){screen_=Screen::Paused;menu_=0;held_.clear();update();return;}
+  held_.insert(e->key());return;
+ }
+ menu_key(e->key());update();
 }
 void FightView::keyReleaseEvent(QKeyEvent* e){if(!e->isAutoRepeat())held_.erase(e->key());}
 void FightView::focusOutEvent(QFocusEvent*){held_.clear();}
 
-void FightView::paintEvent(QPaintEvent*){
- QPainter p(this);
- p.setRenderHint(QPainter::SmoothPixmapTransform);
- const double sx=width()/640.0,floor=height()*.82;
- // Original arena: dusk sky, distant ridge, stone floor with markings.
- QLinearGradient sky(0,0,0,floor);sky.setColorAt(0,QColor(28,32,58));sky.setColorAt(1,QColor(190,110,80));
+void FightView::draw_arena(QPainter& p){
+ const auto& a=arenas()[std::size_t(arena_)];
+ const double floor=height()*.82;
+ QLinearGradient sky(0,0,0,floor);sky.setColorAt(0,a.sky);sky.setColorAt(1,a.horizon);
  p.fillRect(rect(),sky);
  QPolygonF ridge;ridge<<QPointF(0,floor);
- for(int i=0;i<=16;++i)ridge<<QPointF(width()*i/16.0,floor-height()*(.12+.05*std::sin(i*1.7)));
- ridge<<QPointF(width(),floor);p.setPen(Qt::NoPen);p.setBrush(QColor(60,46,70));p.drawPolygon(ridge);
- p.fillRect(QRectF(0,floor,width(),height()-floor),QColor(84,78,74));
- p.setPen(QPen(QColor(120,112,104),2));for(int i=1;i<8;++i)p.drawLine(QPointF(width()*i/8.0,floor),QPointF(width()*i/8.0,height()));
- auto& roster=match_.stage.match().roster();
- // Fighters
+ for(int i=0;i<=16;++i)ridge<<QPointF(width()*i/16.0,floor-height()*(.12+.05*std::sin(i*1.7+arena_)));
+ ridge<<QPointF(width(),floor);p.setPen(Qt::NoPen);p.setBrush(a.ridge);p.drawPolygon(ridge);
+ p.fillRect(QRectF(0,floor,width(),height()-floor),a.floor);
+ p.setPen(QPen(a.floor.lighter(140),2));for(int i=1;i<8;++i)p.drawLine(QPointF(width()*i/8.0,floor),QPointF(width()*i/8.0,height()));
+}
+
+void FightView::draw_fighters(QPainter& p){
+ auto& m=bout_.match;
+ const double sx=width()/640.0,floor=height()*.82;
  for(unsigned i=0;i<2;++i){
-  const auto& b=match_.positions[i];
+  const auto& b=m.positions[i];
   const double h=b.height*sx*1.5,cx=(b.x+b.width/2)*sx;
-  int cell=0;
-  if(match_.stage.match().attacking(i+1))cell=9;
-  else if(std::abs(match_.knockback.slide_speed(i+1))>1)cell=19;
-  else cell=1+int(std::fmod(b.x/6.0,20.0));
-  if(started_&&!round_over()&&std::abs(b.x-(i?500:100))<0.01)cell=0;
+  const auto react=bout_.reaction[i].kind;
+  int cell=1+int(std::fmod(b.x/6.0,20.0));
+  if(m.stage.match().attacking(i+1))cell=9;
+  if(react==fighting::Reaction::Hitstun)cell=19;
+  if(react==fighting::Reaction::Rising)cell=9;
+  if(std::abs(b.x-(i?500:100))<0.01)cell=0;
   const QRectF src(cell%7*256,cell/7*256,256,256);
   p.save();p.translate(cx,floor);
-  if(match_.facing.faces_left(i+1))p.scale(-1,1);
-  const auto* hp=roster.active_health(i+1);
+  if(m.facing.faces_left(i+1))p.scale(-1,1);
+  if(react==fighting::Reaction::Hitstun)p.translate(((bout_.reaction[i].left/2)%2?-3:3)*sx,0);
+  if(react==fighting::Reaction::Down){p.rotate(-90);p.translate(-h*.35,-h*.35);}
+  if(react==fighting::Reaction::Rising){const double t=double(bout_.reaction[i].left)/std::max(1u,bout_.rules.rise_steps);p.rotate(-90*t*t);}
+  const auto* hp=m.stage.match().roster().active_health(i+1);
   if(hp&&hp->blocking)p.setOpacity(.7);
-  p.drawImage(QRectF(-h*.5,-h*.98,h,h),sheets_[i],src);
+  p.drawImage(QRectF(-h*.5,-h*.98,h,h),roster_[std::size_t(pick_[i])].sheet,src);
   p.restore();
   if(overlay_){p.setPen(QPen(Qt::green,1));p.setBrush(Qt::NoBrush);p.drawRect(QRectF(b.x*sx,floor-b.height*sx,b.width*sx,b.height*sx));}
  }
- // Health bars and names
+}
+
+QString FightView::round_banner()const{
+ using fighting::BoutPhase;using fighting::RoundEnd;
+ if(bout_.phase==BoutPhase::Intro)return bout_.phase_left>bout_.rules.intro_steps/2?tr("Round %1").arg(bout_.round):tr("Fight!");
+ if(bout_.phase==BoutPhase::RoundOver)return bout_.round_end==RoundEnd::KnockOut?tr("K.O."):bout_.round_end==RoundEnd::Draw?tr("Draw"):tr("Time");
+ return {};
+}
+
+void FightView::draw_hud(QPainter& p){
+ auto& roster=bout_.match.stage.match().roster();
  for(unsigned i=0;i<2;++i){
   const auto* hp=roster.active_health(i+1);
-  const double frac=hp?hp->hp/double(replay_.config.hp):0;
-  const QRectF bar(i?width()*.55:width()*.05,16,width()*.4,14);
+  const double frac=hp?hp->hp/double(config_.hp):0;
+  const QRectF bar(i?width()*.56:width()*.04,16,width()*.36,14);
   p.setPen(Qt::NoPen);p.setBrush(QColor(30,30,30,200));p.drawRect(bar);
-  p.setBrush(QColor(230,200,60));
+  p.setBrush(frac>.3?QColor(230,200,60):QColor(220,70,50));
   p.drawRect(i?QRectF(bar.right()-bar.width()*frac,bar.top(),bar.width()*frac,bar.height()):QRectF(bar.left(),bar.top(),bar.width()*frac,bar.height()));
-  p.setPen(Qt::white);p.drawText(QPointF(bar.left(),bar.bottom()+16),names_[i]+(i&&cpuLevel_>=0?tr(" (CPU %1)").arg(cpuLevel_):QString()));
+  p.setPen(Qt::white);
+  p.drawText(QPointF(bar.left(),bar.bottom()+16),name(i+1)+(i&&cpuLevel_>=0?tr(" (CPU %1)").arg(cpuLevel_):QString()));
+  // Round wins as pips under the bar.
+  for(unsigned w=0;w<bout_.rules.rounds_to_win;++w){
+   const double x=i?bar.right()-10-w*14:bar.left()+w*14;
+   p.setBrush(w<bout_.wins[i]?QColor(250,220,90):QColor(60,60,60));p.setPen(Qt::NoPen);p.drawEllipse(QPointF(x+5,bar.bottom()+26),5,5);
+  }
  }
- p.setPen(Qt::white);
- QFont f=font();f.setPointSize(18);f.setBold(true);p.setFont(f);
- if(!started_)p.drawText(rect(),Qt::AlignCenter,tr("Press Enter to start the round"));
- else if(round_over())p.drawText(rect(),Qt::AlignCenter,tr("K.O.\n%1 wins - R for rematch").arg(names_[winner()==1?0:1]));
+ QFont f=font();f.setPointSize(16);f.setBold(true);p.setFont(f);p.setPen(Qt::white);
+ p.drawText(QRectF(width()*.4,8,width()*.2,30),Qt::AlignCenter,bout_.rules.round_seconds?QString::number(bout_.seconds_left()):QStringLiteral("∞"));
+ const auto banner=round_banner();
+ if(!banner.isEmpty()){f.setPointSize(30);p.setFont(f);p.drawText(rect(),Qt::AlignCenter,banner);}
+}
+
+void FightView::draw_menu(QPainter& p,const QString& title,const QStringList& items,int current,const QString& hint){
+ p.fillRect(rect(),QColor(0,0,0,150));
+ QFont f=font();f.setPointSize(24);f.setBold(true);p.setFont(f);p.setPen(Qt::white);
+ p.drawText(QRectF(0,height()*.12,width(),50),Qt::AlignCenter,title);
+ f.setPointSize(14);f.setBold(false);p.setFont(f);
+ for(int i=0;i<items.size();++i){
+  p.setPen(i==current?QColor(250,220,90):QColor(220,220,220));
+  p.drawText(QRectF(0,height()*.3+i*30,width(),28),Qt::AlignCenter,(i==current?"▶ ":"")+items[i]);
+ }
+ f.setPointSize(10);p.setFont(f);p.setPen(QColor(200,200,200));
+ p.drawText(QRectF(0,height()-34,width(),24),Qt::AlignCenter,hint);
+}
+
+void FightView::paintEvent(QPaintEvent*){
+ QPainter p(this);
+ p.setRenderHint(QPainter::SmoothPixmapTransform);
+ draw_arena(p);
+ if(screen_==Screen::Bout||screen_==Screen::Paused||screen_==Screen::Results){draw_fighters(p);draw_hud(p);}
+ switch(screen_){
+ case Screen::Title:draw_menu(p,tr("MTB Fight"),option_lines(int(rules_.round_seconds),int(rules_.rounds_to_win),cpuLevel_),menu_,tr("Up/Down choose, Left/Right change, Enter select, Esc leave"));break;
+ case Screen::Controls:{
+  QStringList items;
+  for(int pl=0;pl<2;++pl)for(int a=0;a<ActionCount;++a)
+   items<<tr("P%1 %2: %3").arg(pl+1).arg(action_names[a]).arg(remapping_==pl*ActionCount+a?tr("press a key..."):QKeySequence(keys_[pl][a]).toString());
+  items<<tr("Back");
+  draw_menu(p,tr("Controls"),items,menu_,tr("Enter then press a key to remap. Controllers: d-pad/stick move, A attack, X guard."));break;}
+ case Screen::Select:{
+  QStringList items{tr("P1: ◀ %1 ▶").arg(name(1)),cpuLevel_>=0?tr("CPU: %1").arg(name(2)):tr("P2: ◀ %1 ▶").arg(name(2))};
+  draw_menu(p,tr("Choose fighters"),items,selecting_,tr("Left/Right change, Enter confirm, Esc back"));
+  for(unsigned i=0;i<2;++i)p.drawImage(QRectF(width()*(i?.62:.18),height()*.5,height()*.4,height()*.4),roster_[std::size_t(pick_[i])].sheet,QRectF(0,0,256,256));
+  break;}
+ case Screen::Arena:draw_menu(p,tr("Choose arena"),{tr("◀ %1 ▶").arg(arenas()[std::size_t(arena_)].name)},0,tr("Left/Right change, Enter fight, Esc back"));break;
+ case Screen::Paused:draw_menu(p,tr("Paused"),{tr("Resume"),tr("Restart bout"),tr("Quit to title")},menu_,tr("P resumes"));break;
+ case Screen::Results:draw_menu(p,bout_.bout_winner?tr("%1 wins %2-%3").arg(name(bout_.bout_winner)).arg(bout_.wins[0]).arg(bout_.wins[1]):tr("Drawn bout"),{tr("Rematch"),tr("Title")},menu_,QString());break;
+ case Screen::Bout:break;
+ }
 }
 }

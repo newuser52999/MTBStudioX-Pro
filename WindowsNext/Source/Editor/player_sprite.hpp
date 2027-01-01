@@ -8,6 +8,8 @@
 #include <QImage>
 #include <QJsonObject>
 #include <QString>
+#include "fight_view.hpp"
+#include <vector>
 
 namespace mtb::editor {
 class EditorDocument;
@@ -33,5 +35,8 @@ QString select_explorer(EditorDocument& doc);
 // itself is never changed here. `stale` is set when the outfit changed
 // after baking.
 QImage load_sheet(const EditorDocument& doc,QString& note,bool* stale=nullptr);
+// Fighters for the fight view: the Character Studio fighter (when its sheet
+// loads) and the built-in Explorer. IDs are replay-safe.
+std::vector<FighterEntry> fight_roster(const EditorDocument& doc);
 }
 }

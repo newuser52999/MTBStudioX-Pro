@@ -10,6 +10,8 @@
 #include "editor_document.hpp"
 #include "editor_views.hpp"
 #include "glb_mesh.hpp"
+#include "player_sprite.hpp"
+#include <QJsonDocument>
 #include <QComboBox>
 #include <QCryptographicHash>
 #include <QDir>
@@ -233,6 +235,16 @@ int creator_test(const QString& output){
  check(missing.size()==1&&missing[0]==first&&stale.empty(),"missing take 1 reported as missing");
  QFile::rename(path1+".moved",path1);
  check(sha(read(path1))==hash1,"take 1 bytes identical at end");
+ // Standalone fighting game: Kestrel as the player (when this platform can
+ // bake her), then export. The exported folder must carry the sheet.
+ {
+  const bool baked=player::select_character(doc).isEmpty();
+  QString exported;
+  const bool ok=doc.export_package(&exported);
+  const auto manifest=QJsonDocument::fromJson(read(QDir(exported).absoluteFilePath("manifest.json"))).object();
+  check(ok&&(!baked||manifest.value("fight_files").toInt()>=1),baked?"export carries the Stage player sheet":"export (no OpenGL: player sheet not baked)");
+  log<<"exported "<<exported<<(baked?" with Kestrel":" without a baked player")<<Qt::endl;
+ }
  log<<"take1 sha256 "<<hash1<<"\ntake2 sha256 "<<sha(glb2)<<Qt::endl;
  log<<(failures?"CREATOR TEST FAILED ":"CREATOR TEST PASSED ")<<failures<<Qt::endl;
  return failures?6:0;

@@ -12,6 +12,11 @@ Modern combat is the default and stays selectable. Each feature records its owne
 | CPU opponent, levels 0-3 | `CpuOpponent`, test section 5; review: L1<L2<L3 strength is monotonic | Simple approach/attack/guard; decisions hold for 120 ms. L0 vs L0 never ends (no round timer). |
 | Movement, attacks (jab, special), guard, hit, health, K.O., rematch | self-test "fight test ok"; `fighting_match_step_test` | No combos beyond the existing command buffer, no hit reactions or knockdown animation (only the knockback slide), no round count. |
 | Replay: resolved inputs, seed, versions, per-step hashes | `fighting_replay` 1; identical twice; reopened project replays | Windows host comparison runs only once Windows CI builds the test. |
+| Rounds: timer, best of three, draws, rematch | `fighting_bout` + `Tests/fighting_bout_test`; self-test "fight test ok" | Round timer options 30/60/99/none; best of 1/3/5. |
+| Hit reactions, knockdowns, recovery | `Reaction` Hitstun/Down/Rising; fight view draws recoil, lying down and rising from the 2D sheet | No dedicated hit or knockdown frames in the Character Studio sheet (it reuses run-cycle cells and rotates the sprite). |
+| Menus, character and arena select, HUD, pause | FightView screens; `fight-*.png` | Three procedural arenas; the roster is the Character Studio fighter plus Explorer. |
+| Controller support and remapping | Keyboard remap in the Controls screen (saved); controller state per player, remappable bits saved | Real controllers need an SDL3 build (`MTB_ENABLE_SDL3`); no controller hardware was tested here. |
+| Standalone game | `--play-fight` from an exported project; `--play-fight-check` passes on the export | AppShell (Windows) standalone still uses its own sprite atlas, not the Character Studio sheet. |
 | Fight view presentation | `fight-mid.png`, `fight-ko.png` | Title, start and options menus, and the move, effect, finisher, arena, mode and opponent editors are not started. |
 
 ## ChatGPT: advanced systems (tracked, not reimplemented)

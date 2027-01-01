@@ -885,6 +885,7 @@ if(BUILD_TESTING)
    fighting_hit_report
    fighting_input_buffer_fuzz
    fighting_knockback
+   fighting_bout
    fighting_knockback_fuzz
    fighting_match_step
    fighting_movement
@@ -1033,7 +1034,7 @@ if(BUILD_TESTING)
    add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   endif()
   target_compile_features(${test_name}_test PRIVATE cxx_std_20)
-  if(test_name STREQUAL "fighting_match_step")
+  if(test_name STREQUAL "fighting_match_step" OR test_name STREQUAL "fighting_bout")
    # Replay hashes must not depend on FMA contraction (cmake/MtbNoFpContract.cmake).
    if(NOT DEFINED MTB_NO_FP_CONTRACT)
     message(FATAL_ERROR "MTB_NO_FP_CONTRACT is not defined: include cmake/MtbNoFpContract.cmake at top level")
@@ -1041,7 +1042,9 @@ if(BUILD_TESTING)
    if(MTB_NO_FP_CONTRACT)
     target_compile_options(${test_name}_test PRIVATE ${MTB_NO_FP_CONTRACT})
    endif()
+   if(test_name STREQUAL "fighting_match_step")
    add_test(NAME mtb_no_fp_contract_flags COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/MtbNoFpContractCheck.cmake)
+   endif()
   endif()
   if(test_name STREQUAL "main_control_ids")
    # Reads main.cpp itself to find two controls sharing a command id.

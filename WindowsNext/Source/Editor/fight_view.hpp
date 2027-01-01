@@ -1,42 +1,63 @@
 #pragma once
-// Fight view: a local 2D match in the editor, stepped by the same
-// fighting_match_step function the AppShell preview uses (fixed 10 ms steps).
-// Player 1: A/D walk, W up, S down, F attack, G guard. Player 2: arrow keys,
-// K attack, L guard, or the CPU opponent. Enter starts a round, R is a
-// rematch. Every step is recorded into a fighting_replay.
+// Fight view: a local 2D fighting game in the editor and in standalone play
+// (--play-fight). Screens: title -> fighter select -> arena select -> bout
+// (best of three, round timer, reactions) -> results, with a pause menu.
+// Steps with fighting_bout (fighting_match_step underneath, shared with the
+// AppShell preview) in fixed 10 ms steps; every bout is a version 3 replay.
+// Input: remappable keyboard per player, plus a controller state per player
+// fed by the host (Core SdlGamepads where the build has SDL3).
 #include "../Core/fighting_replay.hpp"
 #include <QElapsedTimer>
 #include <QImage>
+#include <QJsonObject>
 #include <QTimer>
 #include <QWidget>
 #include <set>
+#include <vector>
 
 namespace mtb::editor {
+struct FighterEntry { QString id,name; QImage sheet; }; // sheet: 7 x 3 cells of 256 px; null = Explorer
+struct ArenaEntry { QString id,name; QColor sky,horizon,ridge,floor; };
+
 class FightView : public QWidget {
  Q_OBJECT
 public:
+ enum class Screen { Title, Controls, Select, Arena, Bout, Paused, Results };
+ enum Action { Left, Right, Up, Down, Attack, Guard, ActionCount };
  explicit FightView(QWidget* parent=nullptr);
- // Sheets are 7 x 3 cells of 256 px; null means the built-in Explorer.
- void set_fighters(const QImage& one,const QString& name1,const QImage& two,const QString& name2);
- void set_cpu(int level); // -1 = player 2 is human, 0..3 CPU strength
+ void set_roster(const std::vector<FighterEntry>& fighters);
+ const std::vector<FighterEntry>& roster()const{return roster_;}
+ static const std::vector<ArenaEntry>& arenas();
+ // Saved with the project ("fight" in the editor state).
+ QJsonObject settings()const;
+ void apply_settings(const QJsonObject& o);
+ void set_cpu(int level){cpuLevel_=std::clamp(level,-1,3);}
  int cpu()const{return cpuLevel_;}
  void set_seed(std::uint64_t seed){seed_=seed;}
- bool start_round();       // also the rematch
- void stop();
- void leave(); // back to "Press Enter" (leaving the fight view)
+ // Opens the title screen and starts the real-time clock.
+ void open();
+ void stop();                 // pause the clock (tests step by hand)
+ void leave();                // back to the title, clock stopped
  bool running()const{return timer_.isActive();}
- bool round_over()const;
- unsigned winner()const;   // 0 while fighting
- // Deterministic stepping for tests: one fixed step with these P1 buttons/axis.
- bool advance(const input::GamepadState& one,const input::GamepadState* two=nullptr);
- input::GamepadState keyboard(unsigned player)const;
- fighting::MatchState& match(){return match_;}
+ Screen screen()const{return screen_;}
+ // Deterministic stepping for tests and the clock: one fixed step.
+ bool advance();
+ void set_pad(unsigned player,const input::GamepadState& pad); // host controller state
+ input::GamepadState resolved(unsigned player)const;          // keyboard + controller after remapping
+ int key_for(unsigned player,Action a)const{return keys_[player-1][a];}
+ bool finished()const{return screen_==Screen::Results;}
+ unsigned winner()const{return bout_.bout_winner;}
+ fighting::BoutState& bout(){return bout_;}
  const fighting::Replay& replay()const{return replay_;}
+ QString name(unsigned player)const;
+ QString arena_id()const{return arenas()[std::size_t(arena_)].id;}
+ QString fighter_id(unsigned player)const;
  void set_overlay(bool on){overlay_=on;update();}
- QString name(unsigned player)const{return player>=1&&player<=2?names_[player-1]:QString();}
 Q_SIGNALS:
  void status_changed(const QString& text);
  void stop_requested();
+ void bout_finished();
+ void settings_changed();
 protected:
  void paintEvent(QPaintEvent*)override;
  void keyPressEvent(QKeyEvent*)override;
@@ -44,12 +65,30 @@ protected:
  void focusOutEvent(QFocusEvent*)override;
 private:
  void tick();
- fighting::MatchState match_;
+ void start_bout();
+ void menu_key(int key);
+ void draw_arena(QPainter& p);
+ void draw_fighters(QPainter& p);
+ void draw_hud(QPainter& p);
+ void draw_menu(QPainter& p,const QString& title,const QStringList& items,int current,const QString& hint);
+ QString round_banner()const;
+ fighting::BoutState bout_;
+ fighting::MatchConfig config_;
+ fighting::BoutRules rules_;
  fighting::Replay replay_;
  QTimer timer_;QElapsedTimer clock_;double pending_=0;qint64 lastNs_=0;
  std::set<int> held_;
- QImage sheets_[2];QString names_[2];
- int cpuLevel_=2;std::uint64_t seed_=1;
- bool started_=false,overlay_=false;
+ std::array<input::GamepadState,2> pads_{};
+ std::vector<FighterEntry> roster_;
+ std::array<int,2> pick_{{0,0}};
+ int arena_=0,menu_=0,selecting_=0,cpuLevel_=2,remapping_=-1;
+ std::uint64_t seed_=1;
+ std::array<std::array<int,ActionCount>,2> keys_{};
+ std::array<std::array<std::uint32_t,ActionCount>,2> padButtons_{};
+ Screen screen_=Screen::Title;
+ bool overlay_=false;
 };
+// Standalone play (fight_standalone.cpp): --play-fight and --play-fight-check.
+int play_fight(const QString& project);
+int play_fight_check(const QString& project,const QString& folder);
 }

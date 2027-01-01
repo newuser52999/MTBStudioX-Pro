@@ -5,6 +5,7 @@
 //   MTBStudioX Editor.exe --self-test <folder>   (CI: headless end-to-end check)
 #include "main_window.hpp"
 #include "cinema_dialog.hpp"
+#include "fight_view.hpp"
 #include "../Core/cpp20_check.hpp"
 #include "build_stamp.hpp"
 #include <QApplication>
@@ -50,6 +51,10 @@ int main(int argc,char** argv){
  parser.addOption(cinema_qhd);
  parser.addOption(cinema_uhd);
  parser.addOption(cinema_gpu);
+ QCommandLineOption play_fight("play-fight","Play the project's fighting game in its own window.","project");
+ parser.addOption(play_fight);
+ QCommandLineOption play_fight_check("play-fight-check","Play the project's fighting game by keys and write a report: <project> with the folder as the next argument.","project");
+ parser.addOption(play_fight_check);
  QCommandLineOption creator_test("creator-test","Design a fighter in Character Studio, store takes and check outfit revisions.","folder");
  parser.addOption(creator_test);
  QCommandLineOption startup_check(QStringLiteral("startup-check"),QStringLiteral("Print the time until the first window is painted, then exit."));
@@ -80,6 +85,8 @@ int main(int argc,char** argv){
  if(parser.isSet(cinema_uhd))return mtb::editor::cinema::test(parser.value(cinema_uhd),4);
  if(parser.isSet(cinema_qhd))return mtb::editor::cinema::test(parser.value(cinema_qhd),3);
  if(parser.isSet(cinema_full))return mtb::editor::cinema::test(parser.value(cinema_full),2);
+ if(parser.isSet(play_fight))return mtb::editor::play_fight(parser.value(play_fight));
+ if(parser.isSet(play_fight_check))return mtb::editor::play_fight_check(parser.value(play_fight_check),parser.positionalArguments().value(0));
  if(parser.isSet(creator_test))return mtb::editor::cinema::creator_test(parser.value(creator_test));
  if(parser.isSet(cinema_test))return mtb::editor::cinema::test(parser.value(cinema_test),0);
  const qint64 app_ms=since_start.elapsed();
