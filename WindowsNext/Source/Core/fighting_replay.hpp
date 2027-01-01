@@ -122,7 +122,8 @@ inline std::string to_text(const Replay& r){
 // Strict parse of version 2 (and version 1, whose pads were always connected).
 // Only the writer's canonical spelling is accepted (lower-case fixed-width hex,
 // shortest hex floats, no leading zeros or extra spaces), so one replay has one
-// byte form. Rejects unknown versions, |lx| > 1, out-of-range
+// byte form apart from CRLF line ends and a missing final newline. v1 replays
+// written by an MSVC build (13-digit %a) are not read. Rejects unknown versions, |lx| > 1, out-of-range
 // fields, empty replays and more than max_replay_steps.
 inline bool from_text(const std::string& text,Replay& out){
  using namespace replay_detail;

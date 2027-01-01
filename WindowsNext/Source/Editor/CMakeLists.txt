@@ -40,9 +40,9 @@ add_executable(mtbstudiox_editor
  ../Core/audio_optional_codec_decoder.cpp
  prompt_interpreter.hpp build_stamp.hpp
  resources/editor.qrc)
-if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC") # clang-cl included
- # Fighting replays compare state hashes across hosts: no FMA contraction.
- target_compile_options(mtbstudiox_editor PRIVATE -ffp-contract=off)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/MtbNoFpContract.cmake) # fighting replay hashes: no FMA contraction
+if(MTB_NO_FP_CONTRACT)
+ target_compile_options(mtbstudiox_editor PRIVATE ${MTB_NO_FP_CONTRACT})
 endif()
 set_target_properties(mtbstudiox_editor PROPERTIES
  OUTPUT_NAME "MTBStudioX Editor"
