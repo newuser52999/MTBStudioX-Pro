@@ -21,4 +21,8 @@ check('over-budget profile refused (exit 3)', run('clip', 'cutscene-14b-small', 
 check('unknown profile refused', run('moves', MOVES, 'B', '--profile', 'nope').returncode == 1)
 r2 = run('moves', MOVES, 'Mr Axe', '--out', out); p2 = json.load(open(out))
 check('fighter name with a space stays one argument (correction: join broke it)', r2.returncode == 0 and all(shlex.split(i['cut_command'])[1].endswith('video_to_sprites.py') and 'out/Mr Axe' in shlex.split(i['cut_command']) for i in p2['items']))
+bad = os.path.join(tempfile.mkdtemp(), 'bad.json')
+json.dump({'sim_rate_hz': 100, 'background_for_generation': 'x', 'moves': [{'id': 'jab; rm -rf ~', 'frames': 2, 'steps': 20, 'reference': 'r'}]}, open(bad, 'w'))
+check('move id with shell characters refused (security fix)', run('moves', bad, 'B').returncode == 1)
+check('fighter name with a path or shell characters refused (security fix)', run('moves', MOVES, '../x;y').returncode == 1)
 print('RESULT', 'PASS' if not fails else f'FAIL ({fails})'); sys.exit(1 if fails else 0)

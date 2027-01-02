@@ -34,12 +34,13 @@ import numpy as np
 from PIL import Image
 
 def probe_duration(path):
+    path = os.path.abspath(path)  # never starts with '-', so ffprobe cannot read it as an option (security fix)
     out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path],
                          capture_output=True, text=True, check=True).stdout.strip()
     return float(out)
 
 def grab(path, t, tmp):
-    f = os.path.join(tmp, 'f.png')
+    f = os.path.join(tmp, 'f.png'); path = os.path.abspath(path)  # not an ffmpeg option (security fix)
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{t:.4f}', '-i', path, '-frames:v', '1', f], check=True)
     return np.asarray(Image.open(f).convert('RGB')).astype(np.int32)
 

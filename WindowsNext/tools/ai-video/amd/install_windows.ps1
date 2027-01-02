@@ -15,13 +15,13 @@ Set-Location $Root
 
 py -3.12 -m venv venv
 & .\venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip wheel
+python -m pip install --only-binary :all: --upgrade pip wheel
 
 # ROCm 7.2.1 PyTorch for Windows (AMD's documented command; uses find-links, not an index URL).
-pip install -f https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/ `
+pip install --only-binary :all: -f https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/ `
     "torch==2.9.1+rocm7.2.1" "torchvision==0.24.1+rocm7.2.1" "torchaudio==2.9.1+rocm7.2.1" numpy pillow
 # If that fails with "no matching distribution", AMD's newer per-chip index for gfx1150 is the fallback:
-#   pip install --index-url https://repo.amd.com/rocm/whl/gfx1150/ torch torchvision torchaudio
+#   pip install --only-binary :all: --index-url https://repo.amd.com/rocm/whl/gfx1150/ torch torchvision torchaudio
 
 # Pin the AMD torch so later requirements files cannot swap in the NVIDIA build.
 pip freeze | Select-String -Pattern '^(torch|torchvision|torchaudio|rocm)' | Set-Content torch-pin.txt
@@ -29,7 +29,7 @@ pip freeze | Select-String -Pattern '^(torch|torchvision|torchaudio|rocm)' | Set
 # ComfyUI (runs Wan 2.2, LTX, HunyuanVideo, Mochi, CogVideoX, Stable Audio templates).
 if (-not (Test-Path ComfyUI)) { git clone https://github.com/comfyanonymous/ComfyUI.git }
 Get-Content ComfyUI\requirements.txt | Where-Object { $_ -notmatch '^(torch|torchvision|torchaudio)\b' } | Set-Content req-no-torch.txt
-pip install -c torch-pin.txt -r req-no-torch.txt
+pip install --only-binary :all: -c torch-pin.txt -r req-no-torch.txt
 
 python (Join-Path $PSScriptRoot "mtb_amd_check.py")
 Write-Host "Start ComfyUI with:  .\venv\Scripts\python ComfyUI\main.py --listen 127.0.0.1 --port 8188 --use-pytorch-cross-attention"

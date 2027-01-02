@@ -28,7 +28,24 @@ Commands below are as given in the Wan2.2-Animate README:
 Model download (README): huggingface-cli download Wan-AI/Wan2.2-Animate-14B
               --local-dir ./Wan2.2-Animate-14B
 """
-import argparse, json, os, shlex, sys
+import argparse, json, os, re, shlex, sys
+
+MOVE_ID = re.compile(r'[a-z0-9][a-z0-9_-]{0,31}')
+
+def check_moves(moves):
+    """Moves go into a shell script: refuse anything that is not a plain id or
+    number, and any reference text with control characters (a newline would end
+    the comment line and start a command). Security review fix."""
+    for m in moves:
+        if not isinstance(m.get('id'), str) or not MOVE_ID.fullmatch(m['id']):
+            sys.exit(f'move id {m.get("id")!r}: use a-z, 0-9, _ and - only')
+        for k in ('frames', 'steps'):
+            if not isinstance(m.get(k), int) or isinstance(m.get(k), bool) or not 0 < m[k] <= 100000:
+                sys.exit(f'move {m["id"]}: {k} must be a positive whole number')
+        if any(ord(c) < 32 for c in str(m.get('reference', ''))):
+            sys.exit(f'move {m["id"]}: reference text has a line break or control character')
+    return moves
+
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -40,7 +57,7 @@ def main():
     ap.add_argument('--no-offload', action='store_true', help='drop --offload_model/--convert_model_dtype (80 GB GPUs)')
     a = ap.parse_args()
     if not a.fighter.replace('-', '').isalnum(): sys.exit('fighter id: letters, digits and - only')
-    moves = json.load(open(a.moves))['moves']
+    moves = check_moves(json.load(open(a.moves))['moves'])
     tools = os.path.dirname(os.path.abspath(__file__))
     sheets = a.sheets or os.path.join('sheets', a.fighter)
     q = shlex.quote
@@ -69,7 +86,7 @@ def main():
                   f'  python3 {q(os.path.join(tools, "video_to_sprites.py"))} "$OUT/{m["id"]}.mp4" "$SHEETS" --move {m["id"]} --frames {m["frames"]} --steps {m["steps"]} --cell 512 --key auto' + (' --loop' if m['loop'] else ''),
                   f'  touch "$OUT/{m["id"]}/done"  # only after the clip is copied and cut', 'fi',
                   '']
-    open(a.out, 'w').write('\n'.join(lines) + '\n'); os.chmod(a.out, 0o755)
+    open(a.out, 'w').write('\n'.join(lines) + '\n'); os.chmod(a.out, 0o700)  # owner only
     print(f'wrote {a.out}: {len(moves)} moves' + (f'; missing reference videos: {", ".join(missing)}' if missing else ''))
     return 0
 

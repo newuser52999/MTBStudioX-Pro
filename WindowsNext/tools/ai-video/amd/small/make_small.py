@@ -7,7 +7,10 @@ frame count (Wan needs 4n+1 frames), seconds and the video_to_sprites command th
 Refuses a profile whose weights loaded at once exceed usable_gb in profiles.json (exit 3).
 Nothing is downloaded or run.
 """
-import argparse, json, math, os, shlex, sys
+import argparse, json, math, os, re, shlex, sys
+
+MOVE_ID = re.compile(r'[a-z0-9][a-z0-9_-]{0,31}')
+FIGHTER = re.compile(r'[A-Za-z0-9][A-Za-z0-9 _-]{0,47}')
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def sprite_tool():
@@ -58,8 +61,16 @@ def main():
             'weights_gib_known': round(gb, 2), 'weights_unknown': unknown, 'items': []}
     fps = prof['fps']
     if a.cmd == 'moves':
+        # Ids and the fighter name end up in file names and commands: plain names only (security fix).
+        if not FIGHTER.fullmatch(a.fighter):
+            print(f"fighter name {a.fighter!r}: letters, digits, space, _ and - only"); return 1
         with open(a.moves) as f:
             ml = json.load(f)
+        for mv in ml['moves']:
+            if not isinstance(mv.get('id'), str) or not MOVE_ID.fullmatch(mv['id']):
+                print(f"move id {mv.get('id')!r}: use a-z, 0-9, _ and - only"); return 1
+            if any(not isinstance(mv.get(k), int) or isinstance(mv.get(k), bool) or mv[k] <= 0 for k in ('frames', 'steps')):
+                print(f"move {mv['id']}: frames and steps must be positive whole numbers"); return 1
         rate = ml.get('sim_rate_hz', 100)
         for mv in ml['moves']:
             sec = mv['steps'] / rate

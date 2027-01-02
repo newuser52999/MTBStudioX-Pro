@@ -8,13 +8,15 @@ KIT="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$PWD/mtb-amd"; mkdir -p "$ROOT"; cd "$ROOT"
 python3.12 -m venv venv
 . venv/bin/activate
-python -m pip install --upgrade pip wheel
+# --only-binary: install ready-made wheels only, never run a package's setup script.
+python -m pip install --only-binary :all: --upgrade pip wheel
 # AMD's per-chip wheel index for gfx1150 (Ryzen AI 300 / 400 series).
-pip install --index-url https://repo.amd.com/rocm/whl/gfx1150/ torch torchvision torchaudio
+pip install --only-binary :all: --index-url https://repo.amd.com/rocm/whl/gfx1150/ torch torchvision torchaudio
 pip freeze | grep -E '^(torch|torchvision|torchaudio|rocm)' > torch-pin.txt
 [ -d ComfyUI ] || git clone https://github.com/comfyanonymous/ComfyUI.git
 grep -vE '^(torch|torchvision|torchaudio)\b' ComfyUI/requirements.txt > req-no-torch.txt
-pip install -c torch-pin.txt -r req-no-torch.txt
+# If a ComfyUI requirement has no wheel for your Python, this stops; check that package before allowing a source build.
+pip install --only-binary :all: -c torch-pin.txt -r req-no-torch.txt
 python "$KIT/mtb_amd_check.py"
 # Only if PyTorch does not see the GPU: HSA_OVERRIDE_GFX_VERSION=11.5.0 (gfx1150). Not needed on the official wheels.
 echo "Start ComfyUI: venv/bin/python ComfyUI/main.py --listen 127.0.0.1 --port 8188 --use-pytorch-cross-attention"
