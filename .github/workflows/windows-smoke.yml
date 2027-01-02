@@ -34,6 +34,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Configure focused smoke suite
         run: cmake -S WindowsNext -B build-smoke -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=OFF
+      - name: Every configured test is built by the smoke list
+        # A test that CTest registers but the list below does not build ends up
+        # "Not Run" (fighting_bout_test and fighting_match_step_test on PR #346).
+        run: python WindowsNext/tools/check_test_registration.py --ctest-dir build-smoke
       - name: Build smoke test executables only
         # One target per line, in alphabetical order, so branches that add tests merge.
         run: >-
@@ -79,11 +83,13 @@ jobs:
           dialogue_voice_generation_workflow_test
           dialogue_voice_test
           engine_services_test
+          fighting_bout_test
           fighting_command_repress_test
           fighting_hit_report_test
           fighting_input_buffer_fuzz_test
           fighting_knockback_test
           fighting_knockback_fuzz_test
+          fighting_match_step_test
           fighting_movement_contact_test
           fighting_movement_test
           fighting_physics_rollback_test
