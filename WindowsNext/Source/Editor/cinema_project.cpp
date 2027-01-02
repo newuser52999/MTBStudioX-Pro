@@ -1,5 +1,7 @@
 #include "cinema_project.hpp"
 #include "cinema_renderer.hpp"
+#include "cinema_materials.hpp"
+#include "cinema_outfit.hpp"
 #include "editor_document.hpp"
 #include "../Core/path_within.hpp"
 #ifdef _WIN32
@@ -9,10 +11,14 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonArray>
 #include <QProcess>
 #include <QSaveFile>
 #include <QTemporaryDir>
+#include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace mtb::editor::cinema {
 namespace {
@@ -121,5 +127,71 @@ QString import_movie(EditorDocument& doc,const QString& source){
  }
  if(!duration)return QObject::tr("Could not decode the video or determine its duration.");
  return stage(doc,nullptr,{},source,duration,nullptr);
+}
+
+namespace {
+// JSON chunk of a GLB; empty object when the header is not valid.
+QJsonObject glb_json(const QByteArray& glb,bool& valid){
+ valid=false;
+ if(glb.size()<20||!glb.startsWith("glTF"))return {};
+ quint32 length=0;
+ std::memcpy(&length,glb.constData()+12,4);
+ if(glb.mid(16,4)!="JSON"||length>quint32(glb.size()-20))return {};
+ QJsonParseError error{};
+ const auto json=QJsonDocument::fromJson(glb.mid(20,length),&error);
+ valid=error.error==QJsonParseError::NoError&&json.isObject();
+ return json.object();
+}
+QByteArray glb_head(QFile& file){
+ // Header plus JSON chunk only; the binary chunk is never read.
+ auto head=file.read(20);
+ if(head.size()<20)return head;
+ quint32 length=0;
+ std::memcpy(&length,head.constData()+12,4);
+ quint32 total=0;
+ std::memcpy(&total,head.constData()+8,4);
+ // The header's total must match the file, and a BIN chunk header must
+ // follow the JSON and end exactly at the file end (data itself unread).
+ if(length>limit||qint64(total)!=file.size()||qint64(length)+28>file.size())return {};
+ head+=file.read(length);
+ const auto bin=file.read(8);
+ if(head.size()!=qsizetype(20+length)||bin.size()!=8||bin.mid(4,4)!=QByteArray("BIN\0",4))return {};
+ quint32 binLength=0;
+ std::memcpy(&binLength,bin.constData(),4);
+ if(quint64(28)+length+binLength!=total)return {};
+ return head;
+}
+}
+int glb_outfit_revision(const QByteArray& glb){
+ bool valid=false;
+ const auto json=glb_json(glb,valid);
+ int revision=json.value("asset").toObject().value("extras").toObject().value("mtbOutfitRevision").toInt();
+ for(const auto& m:json.value("materials").toArray())
+  revision=std::max(revision,m.toObject().value("extras").toObject().value("mtbOutfitRevision").toInt());
+ return revision;
+}
+
+std::vector<quint64> takes_needing_render(const EditorDocument& doc,std::vector<quint64>* missing){
+ const auto current=outfit_signature(doc.character(),doc.state().value("appearance").toObject());
+ std::vector<quint64> stale;
+ for(const auto& asset:doc.session().assets().records()){
+  if(asset.kind!=AssetKind::Character||asset.relative_source.find("Assets/Cinema/")!=0)continue;
+  QFile file(doc.absolute_asset_path(asset));
+  bool valid=false;
+  const auto json=file.open(QIODevice::ReadOnly)?glb_json(glb_head(file),valid):QJsonObject{};
+  if(!valid){if(missing)missing->push_back(asset.id);continue;}
+  bool studio=false,textured=false;
+  for(const auto& m:json.value("materials").toArray()){
+   const auto name=m.toObject().value("name").toString();
+   textured|=name.startsWith("Outfit ");
+   studio|=textured||name==QLatin1String(surfaces[std::size_t(Finish::Studio)].name);
+  }
+  if(!studio)continue;
+  // A textured take without a stamp can't be matched: treat it as stale.
+  const auto stamp=json.value("asset").toObject().value("extras").toObject()
+                       .value("mtbOutfit").toString(textured?"unstamped":"plain");
+  if(stamp!=current)stale.push_back(asset.id);
+ }
+ return stale;
 }
 }

@@ -17,7 +17,7 @@ add_executable(mtbstudiox_editor
  editor_main.cpp
  character_panel.cpp character_panel.hpp
  character_view.cpp character_mesh.cpp character_style.hpp
- cinema_scene.cpp cinema_scene.hpp cinema_glb.cpp
+ cinema_scene.cpp cinema_scene.hpp cinema_glb.cpp cinema_outfit.hpp creator_test.cpp player_sprite.cpp player_sprite.hpp fight_view.cpp fight_view.hpp fight_standalone.cpp fight_movie.cpp fight_movie.hpp fight_arena.cpp fight_arena.hpp
  cinema_renderer.cpp cinema_renderer.hpp
  cinema_project.cpp cinema_project.hpp
  cinema_dialog.cpp cinema_dialog.hpp
@@ -40,6 +40,17 @@ add_executable(mtbstudiox_editor
  ../Core/audio_optional_codec_decoder.cpp
  prompt_interpreter.hpp build_stamp.hpp
  resources/editor.qrc)
+# Controllers for the fight view and --play-fight: the same opt-in SDL3
+# provider as the Windows app (-DMTB_ENABLE_SDL3=ON), on every platform.
+if(MTB_ENABLE_SDL3)
+ find_package(SDL3 CONFIG REQUIRED)
+ target_compile_definitions(mtbstudiox_editor PRIVATE MTB_ENABLE_SDL3)
+ target_link_libraries(mtbstudiox_editor PRIVATE SDL3::SDL3)
+endif()
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/MtbNoFpContract.cmake) # fighting replay hashes: no FMA contraction
+if(MTB_NO_FP_CONTRACT)
+ target_compile_options(mtbstudiox_editor PRIVATE ${MTB_NO_FP_CONTRACT})
+endif()
 set_target_properties(mtbstudiox_editor PROPERTIES
  OUTPUT_NAME "MTBStudioX Editor"
  AUTOMOC ON AUTORCC ON

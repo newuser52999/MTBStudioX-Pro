@@ -4,6 +4,7 @@
 #include "cinema_scene.hpp"
 #include "glb_mesh.hpp"
 #include <QComboBox>
+#include "cinema_outfit.hpp"
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QDoubleSpinBox>
@@ -199,6 +200,29 @@ CharacterPanel::CharacterPanel(EditorDocument& doc,CharacterView& view):doc_(doc
  choice(clothing,tr("Accessory"),Slot::Accessories,style::extras,Material::Custom);
  property(clothing,tr("Top fit"),"fit");
  property(clothing,tr("Stripe width"),"stripe",.22f);
+ {
+  // Procedural outfit texture (exported GLB only; the preview keeps the
+  // Top dye). Every change bumps the outfit revision that takes record.
+  auto* box=new QComboBox;
+  box->setObjectName("OutfitPattern");
+  box->setAccessibleName(tr("Outfit pattern"));
+  const QStringList names{tr("Plain (vertex colour)"),tr("Chevron"),tr("Check"),tr("Stripes"),tr("Tartan")};
+  Q_ASSERT(names.size()==cinema::outfitPatterns.size());
+  for(int i=0;i<cinema::outfitPatterns.size();++i)box->addItem(names.at(i),cinema::outfitPatterns.at(i));
+  clothing->addRow(tr("Outfit texture"),box);
+  connect(box,&QComboBox::currentIndexChanged,this,[=,this](int index){
+   if(index<0)return;
+   edit(tr("Change outfit texture"),[&](Model&,QJsonObject& o){
+    const auto id=box->itemData(index).toString();
+    if(id=="none")o.remove("pattern");else o["pattern"]=id;
+    o["outfitRevision"]=o.value("outfitRevision").toInt()+1;
+   });
+  });
+  sync_.push_back([box](const Model&,const QJsonObject& o){
+   const QSignalBlocker block(box);
+   box->setCurrentIndex(std::max(0,int(cinema::outfitPatterns.indexOf(cinema::outfit_pattern(o)))));
+  });
+ }
  for(auto dyeId:{style::top,style::bottom,style::shoe,style::trim})dye(clothing,dyeId);
  auto* expression=section(tr("Mood"));
  const QStringList expressions{tr("Smile"),tr("Frown"),tr("Left blink"),tr("Right blink"),tr("Brow up"),tr("Brow down"),tr("Mouth open")};

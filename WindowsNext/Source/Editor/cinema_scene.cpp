@@ -318,6 +318,7 @@ void fit_suit(Scene& scene){
 bool Scene::build(Recipe input){
  using namespace mtbx::character;
  if(!input.validate())return false;
+ outfit.clear();
  const double h=input.height;
  const auto& m=input.model;
  const double hip=input.studio()?.115+.048*m.body(character::Body::Hips):.14*input.build;

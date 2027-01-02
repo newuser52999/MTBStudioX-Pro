@@ -1,4 +1,6 @@
 #include "cinema_renderer.hpp"
+#include <numeric>
+#include "cinema_outfit.hpp"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -36,13 +38,14 @@ struct Renderer::Data {
  QOpenGLVertexArrayObject vao;
  QOpenGLBuffer vertices,indices{QOpenGLBuffer::IndexBuffer};
  std::unique_ptr<Fbo> shadow,screen;
- GLuint noise=0,skin[2]{};
+ GLuint noise=0,skin[2]{},outfit[2]{};
  float lidWeight=0;
  std::vector<Vertex> face;
  ~Data(){
   if(gl&&context.makeCurrent(surface)){
    gl->glDeleteTextures(1,&noise);
    gl->glDeleteTextures(2,skin);
+   gl->glDeleteTextures(2,outfit);
   }
  }
 };
@@ -67,7 +70,7 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
      !p.addShaderFromSourceCode(QOpenGLShader::Fragment,header+"#define FRAGMENT\n"+source))return false;
   p.bindAttributeLocation("point",0);p.bindAttributeLocation("normal",1);
   p.bindAttributeLocation("color",2);p.bindAttributeLocation("joint",3);p.bindAttributeLocation("surface",4);
-  p.bindAttributeLocation("influence",5);
+  p.bindAttributeLocation("influence",5);p.bindAttributeLocation("cloth",6);
   return p.link();
  };
  if(!compile(r.actor,"ACTOR")||!compile(r.cast,"CAST")||!compile(r.land,"LAND"))
@@ -83,6 +86,7 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
  attribute(0,offsetof(Vertex,position),3);attribute(1,offsetof(Vertex,normal),3);
  attribute(2,offsetof(Vertex,color),3);attribute(3,offsetof(Vertex,joint),1);
  attribute(4,offsetof(Vertex,material),2);attribute(5,offsetof(Vertex,secondary),2);
+ attribute(6,offsetof(Vertex,cloth),4);
  r.vao.release();
  // A depth attachment selects the highest blocker along each sun ray.
  r.shadow=std::make_unique<Fbo>(1024,1024,Fbo::Depth);
@@ -114,17 +118,47 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
    gl->glGenerateMipmap(GL_TEXTURE_2D);
   }
  }
+ if(!scene.outfit.empty()){
+  // The same generated images the GLB embeds (cinema_outfit.hpp).
+  gl->glGenTextures(2,r.outfit);
+  for(int i=0;i<2;++i){
+   const auto data=outfit_texture(scene.recipe.model,scene.recipe.appearance,i+1).convertToFormat(QImage::Format_RGBA8888);
+   gl->glBindTexture(GL_TEXTURE_2D,r.outfit[i]);
+   gl->glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,data.width(),data.height(),0,GL_RGBA,GL_UNSIGNED_BYTE,data.constBits());
+   for(auto k:{GL_TEXTURE_WRAP_S,GL_TEXTURE_WRAP_T})gl->glTexParameteri(GL_TEXTURE_2D,k,GL_REPEAT);
+   gl->glGenerateMipmap(GL_TEXTURE_2D);
+  }
+ }
  r.context.doneCurrent();
  return {};
 }
 
-QImage Renderer::frame(const Scene& scene,int index){
+QImage Renderer::frame(const Scene& scene,int index){return render(scene,index,nullptr,nullptr);}
+
+QImage Renderer::sprite(const Scene& scene,int index,float fill,float feet){
+ if(index<0||index>=int(scene.poses.size())||!d->screen)return {};
+ // Look along +x so forward travel (+z) is screen-right; follow the root.
+ const auto root=scene.poses[index][0].position;
+ const float tall=1.9f*scene.scale/fill;           // world units covered by the image height
+ const float aspect=float(d->screen->width())/d->screen->height();
+ const QVector3D focus(0,0,root.z());
+ const QVector3D eye=focus-QVector3D(10*scene.scale,0,0);
+ QMatrix4x4 vp;
+ // Ground (y = 0) sits `feet` of the way down the image.
+ const float bottom=-(1-feet)*tall,top=bottom+tall;
+ vp.ortho(-tall*aspect/2,tall*aspect/2,bottom,top,.1f,40*scene.scale);
+ vp.lookAt(eye,focus,{0,1,0});
+ return render(scene,index,&vp,&eye);
+}
+
+QImage Renderer::render(const Scene& scene,int index,const QMatrix4x4* camera,const QVector3D* fixedEye){
  auto& r=*d;
- if(index<0||index>=scene.recipe.frames||!r.screen||!r.context.makeCurrent(r.surface))return {};
+ if(index<0||index>=int(scene.poses.size())||(!camera&&index>=scene.recipe.frames)||!r.screen||!r.context.makeCurrent(r.surface))return {};
  auto* gl=r.gl;
  const auto& pose=scene.poses[index];
  QVector3D eye;
- const auto vp=scene.camera(index,eye);
+ const auto vp=camera?*camera:scene.camera(index,eye);
+ if(fixedEye)eye=*fixedEye;
  std::array<QMatrix4x4,52> bones;
  for(size_t j=0;j<bones.size();++j){
   bones[j].translate(pose[j].position);bones[j].rotate(pose[j].rotation);bones[j].translate(-scene.joints[j].bind);
@@ -153,12 +187,21 @@ QImage Renderer::frame(const Scene& scene,int index){
  bind(r.cast);draw();
  gl->glDisable(GL_DEPTH_TEST);
  r.screen->bind();gl->glViewport(0,0,r.screen->width(),r.screen->height());
+ gl->glClearColor(0,0,0,0);
  gl->glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
  gl->glActiveTexture(GL_TEXTURE1);gl->glBindTexture(GL_TEXTURE_2D,r.noise);
  gl->glActiveTexture(GL_TEXTURE0);gl->glBindTexture(GL_TEXTURE_2D,r.shadow->texture());
- bind(r.land);r.land.setUniformValue("shade",0);r.land.setUniformValue("field",1);
- r.land.setUniformValue("inverseVP",vp.inverted());gl->glDrawArrays(GL_TRIANGLES,0,3);
+ if(!camera){ // sprites: no ground or sky, so the background stays transparent
+  bind(r.land);r.land.setUniformValue("shade",0);r.land.setUniformValue("field",1);
+  r.land.setUniformValue("inverseVP",vp.inverted());gl->glDrawArrays(GL_TRIANGLES,0,3);
+ }
  gl->glEnable(GL_DEPTH_TEST);bind(r.actor);r.actor.setUniformValue("vp",vp);
+ r.actor.setUniformValue("outfitOn",r.outfit[0]!=0);
+ if(r.outfit[0]){
+  for(int i=0;i<2;++i){gl->glActiveTexture(GL_TEXTURE4+i);gl->glBindTexture(GL_TEXTURE_2D,r.outfit[i]);}
+  r.actor.setUniformValue("outfitTop",4);r.actor.setUniformValue("outfitBottoms",5);
+  gl->glActiveTexture(GL_TEXTURE0);
+ }
  if(scene.recipe.portrait){
   for(int i=0;i<2;++i){
    gl->glActiveTexture(GL_TEXTURE2+i);gl->glBindTexture(GL_TEXTURE_2D,r.skin[i]);
@@ -168,7 +211,8 @@ QImage Renderer::frame(const Scene& scene,int index){
  }
  r.actor.setUniformValue("shade",0);r.actor.setUniformValue("field",1);draw();
  r.vao.release();
- auto image=r.screen->toImage().convertToFormat(QImage::Format_RGB888);
+ auto image=camera?r.screen->toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied)
+                  :r.screen->toImage().convertToFormat(QImage::Format_RGB888);
  const bool ok=gl->glGetError()==GL_NO_ERROR;
  r.context.doneCurrent();
  return ok?image:QImage{};
@@ -249,7 +293,9 @@ QString encode_attempt(const QString& encoder,const QString& probe,const QString
  progress(0,info.codec);
  QProcess process;
  QStringList args{"-nostdin","-v","error","-f","rawvideo","-pixel_format","rgb24",
-   "-video_size",dimensions,"-framerate",QString::number(fps),"-i","pipe:0","-an"};
+   "-video_size",dimensions,"-framerate",info.rate_den==1?QString::number(info.rate_num):QString("%1/%2").arg(info.rate_num).arg(info.rate_den),"-i","pipe:0"};
+ if(info.audio.isEmpty())args<<"-an";
+ else args<<"-i"<<info.audio<<"-map"<<"0:v"<<"-map"<<"1:a"<<"-c:a"<<"aac"<<"-b:a"<<"160k";
  args+=codec_options(info.codec,size);
  args<<"-movflags"<<"+faststart"<<output;
  process.start(encoder,args);
@@ -276,17 +322,18 @@ QString encode_attempt(const QString& encoder,const QString& probe,const QString
   return abort(QObject::tr("Encoding failed."),true);
  if(QFileInfo(output).size()>128*1024*1024)return QObject::tr("Film exceeds 128 MiB. Choose a lower resolution.");
  process.start(probe,{"-v","error","-threads","4","-count_frames","-show_entries",
-  "stream=codec_name,width,height,nb_read_frames,pix_fmt,avg_frame_rate","-of","json",output});
+  "stream=codec_type,codec_name,width,height,nb_read_frames,pix_fmt,avg_frame_rate","-of","json",output});
  if(!process.waitForFinished(60000)||process.exitStatus()!=QProcess::NormalExit||process.exitCode())
   return abort(QObject::tr("Video verification failed."),true);
  if(!process.readAllStandardError().trimmed().isEmpty())
   return abort(QObject::tr("The decoder reported a damaged video stream."),true);
  const auto streams=QJsonDocument::fromJson(process.readAllStandardOutput()).object()["streams"].toArray();
- if(streams.size()!=1)return abort(QObject::tr("Expected a single video stream."),true);
- const auto video=streams.at(0).toObject();
+ if(streams.size()!=(info.audio.isEmpty()?1:2))return abort(info.audio.isEmpty()?QObject::tr("Expected a single video stream."):QObject::tr("Expected one video and one audio stream."),true);
+ QJsonObject video;
+ for(const auto& st:streams)if(st.toObject()["codec_type"]=="video")video=st.toObject();
  if(video["codec_name"]!="h264"||video["width"].toInt()!=size.width()||
     video["height"].toInt()!=size.height()||video["pix_fmt"]!="yuv420p"||
-    video["nb_read_frames"].toString().toInt()!=frames||video["avg_frame_rate"]!="24/1")
+    video["nb_read_frames"].toString().toInt()!=frames||video["avg_frame_rate"]!=QString("%1/%2").arg(info.rate_num/std::gcd(info.rate_num,info.rate_den)).arg(info.rate_den/std::gcd(info.rate_num,info.rate_den)))
   return abort(QObject::tr("The decoded video does not match the requested film."),true);
  return {};
 }
@@ -316,6 +363,15 @@ QString write_film(const QString& encoder,const QString& probe,const QString& ou
  if(!film.rename(output))return film.errorString();
  return {};
 }
+}
+
+QString encode_frames(const QString& output,QSize size,int frames,const std::function<QImage(int)>& frame,
+                      RenderInfo& info,const std::function<void(int,const QString&)>& progress){
+ const auto encoder=media_tool("ffmpeg"),probe=media_tool("ffprobe");
+ if(encoder.isEmpty()||probe.isEmpty())return QObject::tr("FFmpeg and ffprobe are needed to export MP4.");
+ if(info.rate_num<=0||info.rate_den<=0||frames<=0||size.isEmpty())return QObject::tr("Invalid export settings.");
+ info.codec=choose_encoder(encoder,QString("%1x%2").arg(size.width()).arg(size.height()),size,info);
+ return write_film(encoder,probe,output,size,frames,frame,progress,info);
 }
 
 QString encode_movie(QOffscreenSurface& surface,const Scene& scene,const QString& output,

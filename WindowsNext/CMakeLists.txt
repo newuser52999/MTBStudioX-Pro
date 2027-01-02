@@ -4,8 +4,13 @@ set(CMAKE_CXX_STANDARD 20)
 # Required: fail the configure step rather than silently use an older standard.
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# Fighting replay hashes: no FMA contraction (sets MTB_NO_FP_CONTRACT for all targets).
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/MtbNoFpContract.cmake)
 if(WIN32)
 add_executable(mtbstudiox_pro WIN32 Source/AppShell/main.cpp)
+if(MTB_NO_FP_CONTRACT)
+ target_compile_options(mtbstudiox_pro PRIVATE ${MTB_NO_FP_CONTRACT})
+endif()
 target_compile_definitions(mtbstudiox_pro PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(mtbstudiox_pro PRIVATE user32 gdi32 shell32 ole32 uuid dxgi d3d12 psapi windowscodecs comdlg32 d3dcompiler dbghelp winmm sapi)
 target_sources(mtbstudiox_pro PRIVATE Source/Core/audio_optional_codec_decoder.cpp)
@@ -880,7 +885,9 @@ if(BUILD_TESTING)
    fighting_hit_report
    fighting_input_buffer_fuzz
    fighting_knockback
+   fighting_bout
    fighting_knockback_fuzz
+   fighting_match_step
    fighting_movement
    fighting_movement_contact
    fighting_physics_rollback
@@ -1027,6 +1034,18 @@ if(BUILD_TESTING)
    add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   endif()
   target_compile_features(${test_name}_test PRIVATE cxx_std_20)
+  if(test_name STREQUAL "fighting_match_step" OR test_name STREQUAL "fighting_bout")
+   # Replay hashes must not depend on FMA contraction (cmake/MtbNoFpContract.cmake).
+   if(NOT DEFINED MTB_NO_FP_CONTRACT)
+    message(FATAL_ERROR "MTB_NO_FP_CONTRACT is not defined: include cmake/MtbNoFpContract.cmake at top level")
+   endif()
+   if(MTB_NO_FP_CONTRACT)
+    target_compile_options(${test_name}_test PRIVATE ${MTB_NO_FP_CONTRACT})
+   endif()
+   if(test_name STREQUAL "fighting_match_step")
+   add_test(NAME mtb_no_fp_contract_flags COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/MtbNoFpContractCheck.cmake)
+   endif()
+  endif()
   if(test_name STREQUAL "main_control_ids")
    # Reads main.cpp itself to find two controls sharing a command id.
    target_compile_definitions(${test_name}_test PRIVATE "MTB_MAIN_CPP=\"${CMAKE_CURRENT_SOURCE_DIR}/Source/AppShell/main.cpp\"")

@@ -6,11 +6,14 @@
 - Every registered name has its Tests/<name>_test.cpp file.
 - No name is registered twice.
 - Every *_test target in .github/workflows/windows-smoke.yml is registered.
+- With --ctest-dir <configured build>: every *_test that CTest registers there
+  is in the smoke build list (otherwise CTest reports it "Not Run").
 
 Run from anywhere; exits 1 and lists the problems when something is off.
 """
 import pathlib
 import re
+import subprocess
 import sys
 
 here = pathlib.Path(__file__).resolve().parent.parent          # WindowsNext
@@ -50,6 +53,19 @@ for line in re.findall(r"--target((?:\s+\w+)+)", smoke):
     smoke_targets.update(t[:-len("_test")] for t in line.split() if t.endswith("_test"))
 for name in sorted(smoke_targets - set(counts)):
     problems.append(f"windows-smoke.yml builds {name}_test, which CMake does not define")
+
+if "--ctest-dir" in sys.argv:
+    build = pathlib.Path(sys.argv[sys.argv.index("--ctest-dir") + 1]).resolve()  # absolute: never read as a ctest option
+    if not (build / "CTestTestfile.cmake").is_file():
+        sys.exit(f"{build} is not a configured CMake build folder")
+    build = str(build)
+    listed = subprocess.run(["ctest", "--test-dir", build, "-N"], capture_output=True, text=True, check=True).stdout
+    configured = {m for m in re.findall(r"Test\s+#\d+:\s+(\w+)", listed) if m.endswith("_test")}
+    if not configured:
+        problems.append(f"ctest -N in {build} listed no *_test tests")
+    for t in sorted(configured):
+        if t[:-len("_test")] not in smoke_targets:
+            problems.append(f"CTest registers {t} but windows-smoke.yml does not build it (it would be 'Not Run')")
 
 if problems:
     print(f"{len(problems)} test registration problem(s):")

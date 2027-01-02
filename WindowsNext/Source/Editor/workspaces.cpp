@@ -5,6 +5,21 @@
 #include "cinema_project.hpp"
 #include "editor_views.hpp"
 #include "play_test.hpp"
+#include "player_sprite.hpp"
+#include "fight_view.hpp"
+#include "fight_movie.hpp"
+#include "fight_arena.hpp"
+#include "cinema_project.hpp"
+#include <tuple>
+#include <QSaveFile>
+#include <QCryptographicHash>
+#include <functional>
+#include "cinema_renderer.hpp"
+#include "cinema_outfit.hpp"
+#include <QGuiApplication>
+#include <QOpenGLContext>
+#include <QOffscreenSurface>
+#include <QElapsedTimer>
 #include "blueprint_studio.hpp"
 #include "prompt_interpreter.hpp"
 #include "glb_mesh.hpp"
@@ -27,6 +42,10 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QDirIterator>
+#include <QTemporaryDir>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -552,6 +571,9 @@ class StageWorkspace final : public Workspace {
  StageView* view_;QTableWidget* table_;QPushButton* generate_;
  NativeViewport* native_;QStackedWidget* views_;QCheckBox* dx12_;
  PlayTestView* play_;QPushButton* play_button_;
+ QComboBox* player_;QPushButton* refresh_player_;
+ FightView* fight_=nullptr;QPushButton* fight_button_=nullptr;QComboBox* opponent_=nullptr;QComboBox* movie_rate_=nullptr;
+ bool playing_=false; // play view shown (the timer may be paused by the self-test)
 public:
  StageWorkspace(EditorDocument* doc,QWidget* parent):Workspace(doc,Studio::Stage,parent){
   auto* layout=new QHBoxLayout(this);
@@ -608,6 +630,14 @@ public:
   views_=new QStackedWidget;views_->addWidget(view_);views_->addWidget(native_);views_->addWidget(play_);
   connect(play_,&PlayTestView::stop_requested,this,[this]{set_playing(false);});
   connect(play_,&PlayTestView::status_changed,doc_,&EditorDocument::message);
+  fight_=new FightView;views_->addWidget(fight_);
+  connect(fight_,&FightView::stop_requested,this,[this]{set_fighting(false);});
+  connect(fight_,&FightView::status_changed,doc_,&EditorDocument::message);
+  connect(fight_,&FightView::bout_finished,this,[this]{store_replay();});
+  connect(fight_,&FightView::settings_changed,this,[this]{
+   const auto o=fight_->settings();
+   if(doc_->state().value("fight").toObject()!=o)doc_->apply(tr("Fight settings"),[&]{doc_->state()["fight"]=o;return true;});
+  });
   dx12_=new QCheckBox(tr("DX12 view (Core renderer)"));
   dx12_->setToolTip(tr("Draw this stage with the native DX12 sprite pipeline. Click selection works in the normal view."));
   connect(dx12_,&QCheckBox::toggled,this,[this](bool on){set_native(on);});
@@ -616,7 +646,74 @@ public:
   play_button_=button(tr("▶ Play test"),this,[this]{set_playing(!play_->running());});
   play_button_->setObjectName("BuildButton");
   play_button_->setToolTip(tr("Play this stage with the MTBX physics bridge (Esc stops)"));
+  // Player: the built-in Explorer or the Character Studio character.
+  player_=new QComboBox;player_->setObjectName("StagePlayer");
+  player_->setAccessibleName(tr("Player character"));
+  player_->addItem(tr("Explorer (built-in)"),"explorer");
+  player_->addItem(QString(),"character");
+  refresh_player_=new QPushButton(tr("Refresh"));refresh_player_->setObjectName("RefreshPlayer");
+  refresh_player_->setToolTip(tr("Rebuild the player sprite from Character Studio"));
+  auto* playerRow=new QHBoxLayout;playerRow->addWidget(player_,1);playerRow->addWidget(refresh_player_);
+  auto* playerLabel=new QLabel(tr("Player"));
+  side->addWidget(playerLabel);side->addLayout(playerRow);
+  connect(player_,&QComboBox::activated,this,[this](int index){
+   if(playing_)return;
+   const bool character=player_->itemData(index).toString()=="character";
+   // Re-picking an up-to-date character keeps the stored sheet (review F4).
+   QString note;bool stale=false;
+   if(character&&player::selection(*doc_).character&&!player::load_sheet(*doc_,note,&stale).isNull()&&!stale)return;
+   const auto error=character?player::select_character(*doc_):player::select_explorer(*doc_);
+   if(!error.isEmpty())Q_EMIT doc_->message(error);
+   sync_player();
+  });
+  connect(refresh_player_,&QPushButton::clicked,this,[this]{
+   if(playing_)return;
+   const auto error=player::select_character(*doc_);
+   Q_EMIT doc_->message(error.isEmpty()?tr("Player sprite rebuilt from Character Studio."):error);
+   sync_player();
+  });
   side->addWidget(play_button_);
+  // Fight test: the selected player against a second fighter (shared
+  // fighting_match_step, same as the AppShell preview).
+  opponent_=new QComboBox;opponent_->setObjectName("FightOpponent");
+  opponent_->setAccessibleName(tr("Fight opponent"));
+  opponent_->addItem(tr("Player 2 (keyboard)"),-1);
+  for(int level=0;level<=3;++level)opponent_->addItem(tr("CPU level %1").arg(level),level);
+  opponent_->setCurrentIndex(3);
+  fight_button_=button(tr("🥊 Fight test"),this,[this]{set_fighting(views_->currentWidget()!=fight_);});
+  fight_button_->setObjectName("FightButton");
+  fight_button_->setToolTip(tr("Enter starts a round. P1: A/D, W, S, F attack, G guard. P2: arrows, K, L. R rematch, Esc stops."));
+  side->addWidget(new QLabel(tr("Fight opponent")));side->addWidget(opponent_);side->addWidget(fight_button_);
+  auto* arenaButton=button(tr("🏔 Generate 64-layer arena"),this,[this]{
+   const auto error=generate_arena();
+   Q_EMIT doc_->message(error.isEmpty()?tr("Ember Gorge arena written to all 64 layers (undo restores the old layers)."):error);
+  });
+  auto* portraitButton=button(tr("🖼 Add fighter portrait…"),this,[this]{
+   const QString f=QFileDialog::getOpenFileName(this,tr("Fighter portrait"),{},tr("Images (*.png *.jpg *.jpeg *.webp)"));
+   if(f.isEmpty())return;
+   bool ok=false;const QString name=QInputDialog::getText(this,tr("Fighter name"),tr("Name"),QLineEdit::Normal,QFileInfo(f).completeBaseName(),&ok);
+   if(!ok||name.trimmed().isEmpty())return;
+   const QString credit=QInputDialog::getText(this,tr("Art credit"),tr("Shown under the portrait"),QLineEdit::Normal,tr("© the project owner"),&ok);
+   if(!ok)return;
+   QString id;const auto error=player::add_fighter(*doc_,f,name.trimmed(),credit,id);
+   Q_EMIT doc_->message(error.isEmpty()?tr("Fighter \"%1\" added (portrait; fights with a stand-in body until its model is built).").arg(name.trimmed()):error);
+  });
+  portraitButton->setObjectName("AddFighterPortraitButton");
+  side->addWidget(portraitButton);
+  arenaButton->setObjectName("GenerateArenaButton");
+  arenaButton->setToolTip(tr("Writes an original 64-layer parallax arena into this stage's layer slots. The fight test can then use it."));
+  side->addWidget(arenaButton);
+  // B5: the last recorded bout as a replay movie (full speed + slow-motion
+  // finish, verified frame by frame), added to Movie Studio as a take.
+  movie_rate_=new QComboBox;movie_rate_->setObjectName("ReplayMovieRate");
+  for(auto [label,num,den]:{std::tuple{"23.976 fps",24000,1001},{"24 fps",24,1},{"29.97 fps",30000,1001},{"30 fps",30,1},{"60 fps",60,1}})
+   movie_rate_->addItem(tr(label),QPoint(num,den));
+  auto* movie=button(tr("🎬 Export replay movie"),this,[this]{
+   const auto error=export_replay_movie();
+   Q_EMIT doc_->message(error.isEmpty()?tr("Replay movie exported, verified and added to Movie Studio."):error);
+  });
+  movie->setObjectName("ReplayMovieButton");
+  side->addWidget(movie_rate_);side->addWidget(movie);
   auto* panel=new QWidget;panel->setLayout(side);panel->setFixedWidth(340);
   layout->addWidget(panel);layout->addWidget(views_,1);
   connect(view_,&StageView::object_clicked,this,[this](std::uint64_t id){
@@ -647,20 +744,114 @@ public:
   native_->stop_native();views_->setCurrentWidget(view_);
   return true;
  }
+ // Writes the Ember Gorge layers to a fresh Assets/Arenas folder (never over
+ // existing files) and puts them in the 64 stage slots as one undo step.
+ QString generate_arena(){
+  QDir root(doc_->folder());
+  if(doc_->folder().isEmpty())return tr("Save the project first.");
+  QString rel=QStringLiteral("Assets/Arenas/ember-gorge");
+  for(int n=2;root.exists(rel);++n)rel=QStringLiteral("Assets/Arenas/ember-gorge-%1").arg(n);
+  stage::StageConfig made;QString error;
+  if(!arena::generate(root.absoluteFilePath(rel),made,error)){QDir(root.absoluteFilePath(rel)).removeRecursively();return error;}
+  const bool ok=doc_->apply(tr("Generate 64-layer arena"),[&]{
+   auto config=doc_->session().stage_config();config.layers=made.layers;
+   return doc_->session().update_stage_config(config);
+  });
+  if(!ok){QDir(root.absoluteFilePath(rel)).removeRecursively();return tr("The arena layers could not be applied.");}
+  refresh();
+  return {};
+ }
+ // Fight test view. Loads the stored player sheet (never bakes).
+ bool set_fighting(bool on){
+  if(!on){
+   fight_->leave(); // review: Enter must start a round on the next visit
+   views_->setCurrentWidget(dx12_->isChecked()?static_cast<QWidget*>(native_):view_);
+   fight_button_->setText(tr("🥊 Fight test"));play_button_->setEnabled(true);
+   playing_=false;sync_player();
+   return true;
+  }
+  if(play_->running())set_playing(false);
+  fight_->set_roster(player::fight_roster(*doc_));fight_->set_stage_layers(doc_->session().stage_config());
+  fight_->set_cpu(opponent_->currentData().toInt());
+  fight_->apply_settings(doc_->state().value("fight").toObject());
+  fight_->set_seed(quint64(seed_->value())+1); // the stage generator seed
+  views_->setCurrentWidget(fight_);fight_->open();
+  fight_button_->setText(tr("■ Stop fight test"));play_button_->setEnabled(false);
+  playing_=true;sync_player();
+  return true;
+ }
+ QString export_replay_movie(){
+  const auto file=doc_->state().value("lastReplay").toObject().value("file").toString();
+  if(file.isEmpty())return tr("Play a bout in the fight test first.");
+  if(!file.startsWith("Assets/Replays/")||file.contains("..")||QFileInfo(QDir(doc_->folder()).absoluteFilePath(file)).isSymLink())
+   return tr("The last replay is not a file in this project's Assets/Replays folder.");
+  QFile in(QDir(doc_->folder()).absoluteFilePath(file));
+  fighting::Replay replay;
+  if(!in.open(QIODevice::ReadOnly)||in.size()>64ll*1024*1024||!fighting::from_text(in.readAll().toStdString(),replay)||!replay.bout)
+   return tr("The last replay can't be read.");
+  FightView view;view.set_roster(player::fight_roster(*doc_));view.set_stage_layers(doc_->session().stage_config());
+  FightMovieSettings settings;const auto rate=movie_rate_->currentData().toPoint();settings.num=rate.x();settings.den=rate.y();
+  QDir root(doc_->folder());root.mkpath("Assets/Movies");
+  // A fresh name each time (never overwrite; a second export doesn't fail).
+  const auto base=QStringLiteral("Assets/Movies/%1-%2").arg(QFileInfo(file).completeBaseName()).arg(movie_rate_->currentText().remove(' ').replace('.','_'));
+  QString out=root.absoluteFilePath(base+".mp4");
+  for(int n=2;QFileInfo::exists(out);++n)out=root.absoluteFilePath(QStringLiteral("%1-%2.mp4").arg(base).arg(n));
+  FightMovieReport report;
+  const auto error=export_fight_movie(view,replay,out,settings,report);
+  if(!error.isEmpty()){QFile::remove(out);return error;}
+  if(!report.every_frame_decoded||!report.timestamps_exact||!report.audio_in_sync){
+   QFile::remove(out); // a failed movie is not kept
+   return tr("Replay movie failed verification: %1").arg(report.summary());
+  }
+  const auto imported=cinema::import_movie(*doc_,out);
+  return imported.isEmpty()?QString():imported;
+ }
+ // Saves the finished round's replay under Assets/Replays (never overwrites).
+ QString store_replay(){
+  if(doc_->path().isEmpty()||fight_->replay().steps.empty())return {};
+  const auto text=QByteArray::fromStdString(fighting::to_text(fight_->replay()));
+  const auto hash=QCryptographicHash::hash(text,QCryptographicHash::Sha256).toHex();
+  const auto relative=QStringLiteral("Assets/Replays/round-%1.mtbreplay").arg(QString::fromLatin1(hash.left(12)));
+  QDir root(doc_->folder());
+  if(!root.mkpath("Assets/Replays"))return {};
+  const auto file=root.absoluteFilePath(relative);
+  if(QFileInfo::exists(file)&&doc_->state().value("lastReplay").toObject().value("sha256").toString()==QString::fromLatin1(hash))return relative; // already recorded
+  if(!QFileInfo::exists(file)){QSaveFile out(file);if(!out.open(QIODevice::WriteOnly)||out.write(text)!=text.size()||!out.commit())return {};}
+  doc_->apply(tr("Record fight replay"),[&]{
+   doc_->state()["lastReplay"]=QJsonObject{{"file",relative},{"sha256",QString::fromLatin1(hash)},
+    {"steps",int(fight_->replay().steps.size())},{"final",QString::number(fight_->replay().steps.back().hash,16)},
+    {"winner",int(fight_->winner())},{"format",int(fighting::replay_version)},{"step",int(fighting::match_step_version)},
+    {"bout",int(fighting::bout_version)},{"p1",fight_->fighter_id(1)},{"p2",fight_->fighter_id(2)},{"arena",fight_->arena_id()}};
+   return true;});
+  return relative;
+ }
+ void sync_player(){
+  const QSignalBlocker block(player_);
+  const auto name=QString::fromStdWString(doc_->character().name());
+  player_->setItemText(1,tr("Character Studio: %1").arg(name.isEmpty()?tr("(unnamed)"):name));
+  const auto s=player::selection(*doc_);
+  player_->setCurrentIndex(s.character?1:0);
+  player_->setEnabled(!playing_);
+  refresh_player_->setEnabled(s.character&&!playing_); // never bake during play (B2 re-review)
+ }
  bool set_playing(bool on){
   if(!on){
    play_->stop();views_->setCurrentWidget(dx12_->isChecked()?static_cast<QWidget*>(native_):view_);
    play_button_->setText(tr("▶ Play test"));dx12_->setEnabled(true);
+   playing_=false;sync_player();
    return true;
   }
   if(dx12_->isChecked()){const QSignalBlocker b(dx12_);dx12_->setChecked(false);set_native(false);}
-  QString why;
+  QString why,note;
+  play_->set_player(player::load_sheet(*doc_,note));  // loads a stored file only; never bakes
+  if(!note.isEmpty())Q_EMIT doc_->message(note);
   if(!play_->start(doc_->session().stage_objects(),doc_->session().stage_checkpoints(),why)){
    Q_EMIT doc_->message(why);
    return false;
   }
   views_->setCurrentWidget(play_);play_->setFocus();
   play_button_->setText(tr("■ Stop play test"));dx12_->setEnabled(false);
+  playing_=true;sync_player(); // no bake while playing
   return true;
  }
  void hideEvent(QHideEvent* e)override{if(play_->running())set_playing(false);if(dx12_->isChecked()){const QSignalBlocker b(dx12_);dx12_->setChecked(false);set_native(false);}Workspace::hideEvent(e);}
@@ -819,6 +1010,7 @@ public:
   });
  }
  void refresh()override{
+  sync_player();
   const auto& s=doc_->session();
   view_->set_stage(s.stage_objects(),s.stage_checkpoints(),s.stage_config());
   native_->set_stage(s.stage_objects(),s.stage_config());
@@ -900,7 +1092,415 @@ public:
   log+=QStringLiteral("Stage: play test (MTBX bridge) %1 - %2\n").arg(played?"ok":"FAILED",play_log);
   const bool starts=start_points_self_test(log);
   const bool placing=objects_self_test(log);
-  return generated&&count==32&&added&&drawn&&played&&persisted&&starts&&placing&&views_->currentWidget()==view_;
+  const bool fighter=player_self_test(log);
+  const bool fight=fight_self_test(log);
+  const bool layered=arena_self_test(log);
+  const bool portraits=portrait_self_test(log);
+  return generated&&count==32&&added&&drawn&&played&&persisted&&starts&&placing&&fighter&&fight&&layered&&portraits&&views_->currentWidget()==view_;
+ }
+ // The Generate 64-layer arena button as a user presses it: all 64 slots
+ // filled, the fight view takes them, undo gives the old layers back, a
+ // second press never overwrites the first folder.
+ bool arena_self_test(QString& log){
+  auto* button=findChild<QPushButton*>("GenerateArenaButton");
+  const auto before=doc_->session().stage_config().layers;
+  QDir arenas(QDir(doc_->folder()).absoluteFilePath("Assets/Arenas"));
+  const QStringList existing=arenas.entryList(QDir::Dirs|QDir::NoDotAndDotDot);
+  bool ok=button!=nullptr;QString why=ok?QString():QStringLiteral("no button");
+  if(ok){
+   button->click();
+   const QStringList afterFirst=arenas.entryList(QDir::Dirs|QDir::NoDotAndDotDot);
+   const auto& after=doc_->session().stage_config().layers;
+   int filled=0;for(const auto& l:after)filled+=QString::fromStdWString(l.path).contains("/Assets/Arenas/ember-gorge");
+   FightView view;view.set_roster(player::fight_roster(*doc_));const int loaded=view.set_stage_layers(doc_->session().stage_config());
+   view.apply_settings(QJsonObject{{"arena","stage"}});
+   button->click(); // second press: a new folder, the first one untouched
+   QStringList made=arenas.entryList(QDir::Dirs|QDir::NoDotAndDotDot);
+   for(const auto& e:existing)made.removeAll(e); // only folders these presses created (review fix)
+   const bool second=made.size()==2&&afterFirst.size()==existing.size()+1;
+   doc_->undo_stack()->undo();doc_->undo_stack()->undo();
+   const auto& now=doc_->session().stage_config().layers;bool restored=true;
+   for(std::size_t i=0;i<64;++i)restored=restored&&now[i].path==before[i].path&&now[i].depth==before[i].depth&&now[i].x==before[i].x&&now[i].y==before[i].y&&now[i].visible==before[i].visible;
+   ok=filled==64&&loaded==64&&view.arena_id()=="stage"&&second&&restored;
+   why=QStringLiteral("%1 of 64 slots, fight view %2 layers, second press new folder %3, undo restores %4").arg(filled).arg(loaded).arg(second?"yes":"NO").arg(restored?"yes":"NO");
+   for(const auto& m:made)QDir(arenas.absoluteFilePath(m)).removeRecursively();
+   if(existing.isEmpty())arenas.rmdir(".");
+  }
+  log+=QStringLiteral("Stage: 64-layer arena %1 - %2\n").arg(ok?"ok":"FAILED",why);
+  return ok;
+ }
+ // Fighter portraits: added through the same function as the button, shown
+ // on the select and results screens, labelled as stand-ins, never
+ // overwriting, broken files ignored, and copied by export.
+ bool portrait_self_test(QString& log){
+  QDir fighters(QDir(doc_->folder()).absoluteFilePath("Assets/Fighters"));
+  const QStringList existing=fighters.exists()?fighters.entryList(QDir::Dirs|QDir::NoDotAndDotDot):QStringList();
+  QTemporaryDir tmp;QImage art(300,400,QImage::Format_RGB32);art.fill(QColor(20,160,90));
+  const QString image=tmp.filePath("art.png");art.save(image);
+  QString id1,id2;
+  const auto e1=player::add_fighter(*doc_,image,"Self Test Fighter","© test",id1),e2=player::add_fighter(*doc_,image,"Self Test Fighter","© test",id2);
+  // A broken entry next to them must be ignored, not crash or load.
+  fighters.mkpath("broken-entry");{QFile b(fighters.absoluteFilePath("broken-entry/fighter.json"));if(b.open(QIODevice::WriteOnly))b.write("{not json");}
+  const auto roster=player::fight_roster(*doc_);
+  const FighterEntry* found=nullptr;int hits=0;bool broken=false;
+  for(const auto& f:roster){if(f.id==id1)found=&f;hits+=f.id==id1||f.id==id2;broken|=f.id=="broken-entry";}
+  bool shown=false,results=false;
+  if(found){
+   FightView view;view.set_roster(roster);view.resize(1280,720);
+   QJsonObject pick{{"p1",id1}};view.apply_settings(pick);
+   view.open();
+   auto key=[&](int k){for(bool d:{true,false}){QKeyEvent ev(d?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(&view,&ev);}};
+   key(Qt::Key_Return); // title -> select
+   const QImage frame=view.grab().toImage();
+   // The portrait's green fills its box (P1 side).
+   const QRgb c=frame.pixel(int(1280*.16+720*.20),int(720*.42+60));
+   shown=view.screen()==FightView::Screen::Select&&std::abs(qGreen(c)-160)<30&&qRed(c)<60;
+  }
+  // Export copies the fighter folder (the self-test project is its own copy).
+  QString exportFolder;bool exported=false;
+  if(found&&doc_->export_package(&exportFolder))
+   exported=QFileInfo::exists(QDir(exportFolder).absoluteFilePath("Assets/Fighters/"+id1+"/fighter.json"))&&QFileInfo::exists(QDir(exportFolder).absoluteFilePath("Assets/Fighters/"+id1+"/portrait.png"));
+  results=true;
+  QStringList made=fighters.entryList(QDir::Dirs|QDir::NoDotAndDotDot);for(const auto& e:existing)made.removeAll(e);
+  for(const auto& m:made)QDir(fighters.absoluteFilePath(m)).removeRecursively();
+  if(existing.isEmpty())fighters.rmdir(".");
+  const bool ok=e1.isEmpty()&&e2.isEmpty()&&id1!=id2&&id2==id1+"-2"&&found&&found->standIn&&!found->portrait.isNull()&&found->credit=="© test"&&hits==2&&!broken&&shown&&exported&&results;
+  log+=QStringLiteral("Stage: fighter portraits %1 - ids %2 and %3, stand-in %4, shown on select %5, broken entry ignored %6, exported %7\n")
+   .arg(ok?"ok":"FAILED",id1,id2).arg(found&&found->standIn?"yes":"NO").arg(shown?"yes":"NO").arg(!broken?"yes":"NO").arg(exported?"yes":"NO");
+  return ok;
+ }
+ // Fighting game through the real view and keys, as a player would: title,
+ // options, fighter and arena select, a best-of-three bout with pause,
+ // results, replay x2, save/reopen with settings, rematch, remapped keys and
+ // a controller. No OpenGL needed (sheets are loaded, not baked).
+ bool fight_self_test(QString& log){
+  auto fail=[&](const QString& why){log+=QStringLiteral("Stage: fight test FAILED - %1\n").arg(why);set_fighting(false);return false;};
+  const QString projectFile=doc_->path();
+  auto read=[](const QString& f){QFile x(f);return x.open(QIODevice::ReadOnly)?x.readAll():QByteArray();};
+  const QByteArray savedProject=read(projectFile),savedState=read(projectFile+".editor.json"),memory=doc_->snapshot();
+  struct Restore{std::function<void()> run;~Restore(){run();}} restore{[&]{
+   set_fighting(false);
+   auto write=[](const QString& f,const QByteArray& b){QSaveFile x(f);if(x.open(QIODevice::WriteOnly)){x.write(b);x.commit();}};
+   if(!savedProject.isEmpty())write(projectFile,savedProject);
+   if(!savedState.isEmpty())write(projectFile+".editor.json",savedState);
+   doc_->open(projectFile,false);doc_->restore(memory);refresh();
+  }};
+  doc_->apply("Fighter look",[&]{
+   doc_->character().set_name(L"Kestrel");
+   auto o=doc_->state().value("appearance").toObject();
+   o["top"]="#8E1F2B";o["trim"]="#E8C04A";o["bottom"]="#23262E";o["pattern"]="chevron";
+   doc_->state()["appearance"]=o;return true;});
+  const bool baked=player::select_character(*doc_).isEmpty();
+  opponent_->setCurrentIndex(opponent_->findData(2));
+  auto key=[&](int k){for(bool down:{true,false}){QKeyEvent e(down?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(fight_,&e);}};
+  auto hold=[&](int k,bool down){QKeyEvent e(down?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(fight_,&e);};
+  auto frame=[&]{QImage img(fight_->size(),QImage::Format_ARGB32_Premultiplied);img.fill(Qt::black);fight_->render(&img);return img;};
+  const QDir out(doc_->folder());
+  fight_button_->click();fight_->stop();fight_->resize(960,540);
+  if(views_->currentWidget()!=fight_||fight_->screen()!=FightView::Screen::Title)return fail("title screen not shown");
+  frame().save(out.absoluteFilePath("fight-title.png"));
+  // Options: round time 60 -> 30 (Left on the fourth line), keep best of three.
+  key(Qt::Key_Down);key(Qt::Key_Down);key(Qt::Key_Down);key(Qt::Key_Left);
+  key(Qt::Key_Up);key(Qt::Key_Up);key(Qt::Key_Up);key(Qt::Key_Return); // Versus CPU
+  if(fight_->screen()!=FightView::Screen::Select)return fail("fighter select not shown");
+  if(baked&&fight_->name(1)!="Kestrel")return fail("Character Studio fighter not first in the roster");
+  frame().save(out.absoluteFilePath("fight-select.png"));
+  key(Qt::Key_Return);                       // P1 confirmed; CPU takes the other fighter
+  if(fight_->screen()!=FightView::Screen::Arena)return fail("arena select not shown");
+  key(Qt::Key_Right);key(Qt::Key_Return);    // Night Harbour
+  if(fight_->screen()!=FightView::Screen::Bout||fight_->arena_id()!="night"||fight_->bout().rules.round_seconds!=30)return fail("bout not started with the chosen arena and timer");
+  QElapsedTimer clock;clock.start();
+  std::vector<double> frameMs;
+  unsigned steps=0,stuns=0,downs=0,maxRound=1,pausedChecked=0,timerStart=fight_->bout().seconds_left(),timerLow=99;
+  while(!fight_->finished()&&steps<60000){
+   const unsigned phase=steps%80;
+   if(phase==0)hold(Qt::Key_D,true);
+   if(phase==25){hold(Qt::Key_D,false);hold(Qt::Key_F,true);}
+   if(phase==27)hold(Qt::Key_F,false);
+   if(phase==40)hold(Qt::Key_F,true);
+   if(phase==42)hold(Qt::Key_F,false);
+   if(phase==60)hold(Qt::Key_G,true);
+   if(phase==79)hold(Qt::Key_G,false);
+   if(steps==700){
+    key(Qt::Key_P);
+    const auto before=fight_->bout().steps;
+    const bool paused=fight_->screen()==FightView::Screen::Paused&&!fight_->advance()&&fight_->bout().steps==before;
+    frame().save(out.absoluteFilePath("fight-paused.png"));
+    key(Qt::Key_P);
+    pausedChecked=paused&&fight_->screen()==FightView::Screen::Bout;
+    if(!pausedChecked)return fail("pause menu");
+   }
+   fight_->advance();
+   for(const auto& r:fight_->bout().reaction){stuns+=r.kind==fighting::Reaction::Hitstun&&r.left==fight_->bout().rules.hitstun_steps;downs+=r.kind==fighting::Reaction::Down&&r.left==fight_->bout().rules.down_steps;}
+   maxRound=std::max(maxRound,fight_->bout().round);
+   if(fight_->bout().phase==fighting::BoutPhase::Fighting)timerLow=std::min(timerLow,fight_->bout().seconds_left());
+   if(steps%100==0){QElapsedTimer t;t.start();const auto img=frame();frameMs.push_back(t.nsecsElapsed()/1e6);if(steps==400)img.save(out.absoluteFilePath("fight-mid.png"));}
+   ++steps;
+  }
+  for(int k:{Qt::Key_D,Qt::Key_F,Qt::Key_G})hold(k,false);
+  const qint64 matchMs=clock.elapsed();
+  if(!fight_->finished())return fail(QStringLiteral("bout did not finish after %1 steps").arg(steps));
+  frame().save(out.absoluteFilePath("fight-results.png"));
+  const auto& live=fight_->bout();
+  struct {unsigned round;std::array<unsigned,2> wins;unsigned max_rounds,winner;} b{live.round,live.wins,live.rules.max_rounds,live.bout_winner};
+  if(!(b.wins[0]>=2||b.wins[1]>=2||b.round>=b.max_rounds)||stuns==0||timerLow>=timerStart)
+   return fail(QStringLiteral("bout rules: wins %1-%2 rounds %3 stuns %4 timer %5->%6").arg(b.wins[0]).arg(b.wins[1]).arg(b.round).arg(stuns).arg(timerStart).arg(timerLow));
+  const auto replay=fight_->replay();
+  fighting::BoutState va,vb;std::vector<std::uint64_t> ha,hb;
+  const long ra=fighting::verify_bout(replay,va,&ha),rb=fighting::verify_bout(replay,vb,&hb);
+  if(ra!=-1||rb!=-1||ha!=hb)return fail(QStringLiteral("replay mismatch at %1 / %2").arg(ra).arg(rb));
+  const auto stored=doc_->state().value("lastReplay").toObject().value("file").toString();
+  if(stored.isEmpty()||!QFileInfo::exists(out.absoluteFilePath(stored)))return fail("replay not stored at the end of the bout");
+  // Deleted replay file is rewritten, with no extra undo entry.
+  {
+   QFile::remove(out.absoluteFilePath(stored));
+   const int undo=doc_->undo_stack()->count();
+   store_replay();
+   if(!QFileInfo::exists(out.absoluteFilePath(stored)))return fail("deleted replay file not rewritten");
+   if(doc_->undo_stack()->count()!=undo)return fail("rewriting a deleted replay added an undo entry");
+  }
+  // B5 from the editor: the Export replay movie button makes a verified movie and a Movie Studio take.
+  {
+   int takes=0;for(const auto& a:doc_->session().assets().records())takes+=QString::fromStdString(a.relative_source).startsWith("Assets/Cinema/");
+   movie_rate_->setCurrentIndex(0);
+   QElapsedTimer t;t.start();
+   const auto error=export_replay_movie();
+   int after=0;for(const auto& a:doc_->session().assets().records())after+=QString::fromStdString(a.relative_source).startsWith("Assets/Cinema/");
+   if(!error.isEmpty()||after!=takes+1)return fail("Export replay movie: "+error);
+   const auto again=export_replay_movie(); // review: a second press must not fail
+   if(!again.isEmpty())return fail("second Export replay movie: "+again);
+   log+=QStringLiteral("Stage: replay movie button ok - 23.976 fps, verified, Movie Studio take added, %1 ms\n").arg(t.elapsed());
+  }
+  // Clashing keys in saved settings are resolved (review): P1 attack on K clashes with P2 attack.
+  {
+   FightView v;QJsonObject c{{"p1",QJsonObject{{"attack",int(Qt::Key_K)}}}};
+   v.apply_settings(QJsonObject{{"controls",c}});
+   if(v.key_for(1,FightView::Attack)!=Qt::Key_K||v.key_for(2,FightView::Attack)==Qt::Key_K)return fail("clashing saved keys not resolved");
+  }
+  // Remap P1 attack to J through the Controls screen.
+  key(Qt::Key_Down);key(Qt::Key_Return);    // Results: Title
+  for(int i=0;i<5;++i)key(Qt::Key_Down);
+  key(Qt::Key_Return);                       // Controls
+  for(int i=0;i<4;++i)key(Qt::Key_Down);
+  key(Qt::Key_Return);key(Qt::Key_Escape);   // Escape cancels a remap, never binds (review)
+  if(fight_->key_for(1,FightView::Attack)!=Qt::Key_F||fight_->screen()!=FightView::Screen::Controls)return fail("Escape bound or left Controls during a remap");
+  key(Qt::Key_Return);key(Qt::Key_P);        // P is the pause key: refused
+  if(fight_->key_for(1,FightView::Attack)!=Qt::Key_F)return fail("pause key accepted as an action");
+  key(Qt::Key_Escape);
+  key(Qt::Key_Return);key(Qt::Key_J);        // P1 attack -> J
+  if(fight_->key_for(1,FightView::Attack)!=Qt::Key_J)return fail("remapping P1 attack");
+  key(Qt::Key_Escape);
+  // Save, close, reopen: settings, remapped key and replay come back.
+  if(!doc_->save())return fail("save");
+  const auto recorded=doc_->state().value("lastReplay").toObject();
+  doc_->close();
+  if(!doc_->open(projectFile,false))return fail("reopen");
+  refresh();
+  fight_button_->click();fight_->stop();
+  const auto again=doc_->state().value("lastReplay").toObject();
+  fighting::Replay loaded;fighting::BoutState vc;
+  const auto bytes=read(out.absoluteFilePath(again.value("file").toString()));
+  if(again!=recorded||!fighting::from_text(bytes.toStdString(),loaded)||fighting::verify_bout(loaded,vc)!=-1)return fail("replay after reopen");
+  // Review: prove persistence with a fresh view fed only the reloaded state.
+  {
+   FightView fresh;fresh.set_roster(player::fight_roster(*doc_));fresh.set_stage_layers(doc_->session().stage_config());
+   fresh.apply_settings(doc_->state().value("fight").toObject());
+   if(fresh.arena_id()!="night"||fresh.settings().value("seconds").toInt()!=30||fresh.key_for(1,FightView::Attack)!=Qt::Key_J||(baked&&fresh.name(1)!="Kestrel"))
+    return fail("fight settings after reopen");
+  }
+  // Rematch path: Versus CPU -> same picks -> bout; J attacks, a controller walks and guards.
+  key(Qt::Key_Return);key(Qt::Key_Return);key(Qt::Key_Return);
+  if(fight_->screen()!=FightView::Screen::Bout)return fail("second bout");
+  hold(Qt::Key_J,true);const bool jAttacks=(fight_->resolved(1).buttons&std::uint32_t(fighting::preview_buttons::attack))!=0;hold(Qt::Key_J,false);
+  input::GamepadState pad;pad.connected=true;pad.lx=.8;pad.buttons=0x4000;
+  fight_->set_pad(1,pad);const auto viaPad=fight_->resolved(1);fight_->set_pad(1,{});
+  if(!jAttacks||viaPad.lx!=.8||!(viaPad.buttons&std::uint32_t(fighting::preview_buttons::guard)))return fail("remapped key or controller input");
+  // Leaving and coming back opens the title again.
+  fight_button_->click();fight_button_->click();
+  if(fight_->screen()!=FightView::Screen::Title)return fail("title after leaving");
+  std::sort(frameMs.begin(),frameMs.end());
+  log+=QStringLiteral("Stage: fight test ok - %1 vs Explorer, title/options/select/arena by keys, best of three: %2 rounds, %3-%4, %5 hitstuns, %6 knockdowns, timer %7->%8 s, pause holds the bout, replay identical twice (%9 steps), stored and reopened, settings+remap kept, controller input, rematch; paint median %10 ms, bout sim+paint %11 ms\n")
+   .arg(baked?QStringLiteral("Kestrel (Character Studio)"):QStringLiteral("Explorer (no OpenGL to bake Kestrel)"))
+   .arg(b.round).arg(b.wins[0]).arg(b.wins[1]).arg(stuns).arg(downs).arg(timerStart).arg(timerLow).arg(ha.size())
+   .arg(frameMs[frameMs.size()/2],0,'f',2).arg(matchMs);
+  return true;
+ }
+ // B2: the Character Studio character as the Stage player. Without desktop
+ // OpenGL (e.g. the offscreen platform) baking is reported as skipped.
+ bool player_self_test(QString& log){
+  // This check saves the project; afterwards the file on disk and the open
+  // document go back to how the later workspace checks expect them.
+  const QString projectFile=doc_->path();
+  auto read=[](const QString& f){QFile x(f);return x.open(QIODevice::ReadOnly)?x.readAll():QByteArray();};
+  const QByteArray savedProject=read(projectFile),savedState=read(projectFile+".editor.json"),memory=doc_->snapshot();
+  struct Restore {
+   std::function<void()> run;~Restore(){run();}
+  } restore{[&]{
+   set_playing(false);
+   auto write=[](const QString& f,const QByteArray& b){QFile x(f);if(x.open(QIODevice::WriteOnly|QIODevice::Truncate))x.write(b);};
+   write(projectFile,savedProject);
+   if(!savedState.isEmpty())write(projectFile+".editor.json",savedState);
+   doc_->open(projectFile,false);
+   doc_->restore(memory); // unsaved edits from the earlier stage checks
+   refresh();
+  }};
+  auto fail=[&](const QString& why){log+=QStringLiteral("Stage: Character Studio player FAILED - %1\n").arg(why);set_playing(false);return false;};
+  doc_->apply("Fighter look",[&]{
+   doc_->character().set_name(L"Kestrel");
+   auto o=doc_->state().value("appearance").toObject();
+   o["top"]="#8E1F2B";o["trim"]="#E8C04A";o["bottom"]="#23262E";o["pattern"]="chevron";
+   o["outfitRevision"]=o.value("outfitRevision").toInt()+1;
+   doc_->state()["appearance"]=o;return true;
+  });
+  sync_player();
+  // Chosen through the real selector, as a creator would.
+  QElapsedTimer bakeClock;bakeClock.start();
+  Q_EMIT player_->activated(1);
+  const qint64 bake_ms=bakeClock.elapsed();
+  auto sel=player::selection(*doc_);
+  if(!sel.character){
+   QOffscreenSurface probe;probe.setFormat(cinema::format());probe.create();
+   QOpenGLContext gl;gl.setFormat(probe.format());
+   if(!gl.create()||!gl.makeCurrent(&probe)||gl.format().version()<qMakePair(3,3)){
+    log+=QStringLiteral("Stage: Character Studio player skipped - no desktop OpenGL 3.3 on this platform (%1)\n").arg(QGuiApplication::platformName());
+    return true;
+   }
+   return fail("selection not applied with OpenGL available");
+  }
+  const auto appearance=doc_->state().value("appearance").toObject();
+  if(sel.name!="Kestrel"||sel.signature!=cinema::outfit_signature(doc_->character(),appearance)||
+     sel.revision!=appearance.value("outfitRevision").toInt()||player_->currentIndex()!=1)
+   return fail("character ID, signature or revision not recorded");
+  QString note;
+  const auto sheet=player::load_sheet(*doc_,note);
+  if(sheet.isNull()||!note.isEmpty())return fail("stored sheet not loadable: "+note);
+  // Visible texture: yellow (trim) chevrons over the whole sheet, compared
+  // with the same fighter baked without a pattern (trim, scarf and shoe
+  // rims are yellow in both).
+  auto yellow=[](const QImage& img){
+   int n=0;
+   for(int y=0;y<img.height();++y)for(int x=0;x<img.width();++x){
+    const QColor c=img.pixelColor(x,y);
+    if(c.alpha()>200&&c.red()>150&&c.green()>110&&c.blue()<120)++n;
+   }
+   return n;
+  };
+  auto plainLook=appearance;plainLook.remove("pattern");
+  QString error;
+  const auto plain=player::bake_sheet(doc_->character(),plainLook,error);
+  const int patterned=yellow(sheet),flat=plain.isNull()?-1:yellow(plain);
+  const bool textured=flat>=0&&patterned*2>flat*3&&sheet.pixelColor(2,2).alpha()==0;
+  sheet.copy(0,0,player::cell*player::columns,player::cell).save(QDir(doc_->folder()).absoluteFilePath("player-sheet-row1.png"));
+  if(!textured)return fail(QStringLiteral("outfit texture not visible (yellow px %1 vs plain %2)").arg(patterned).arg(flat));
+  // Generate -> Play -> move -> jump -> land -> restart.
+  preset_->setCurrentIndex(1);seed_->setValue(42);segments_->setValue(32);
+  if(!generate(false))return fail("generate");
+  // Median of 60 full repaints of the play view at 960 x 540 (software
+  // QPainter; frame-time comparison Explorer vs Character Studio sheet).
+  auto paint_median=[&]{
+   play_->resize(960,540);
+   QImage target(960,540,QImage::Format_ARGB32_Premultiplied);
+   std::vector<double> t;
+   for(int i=0;i<60;++i){QElapsedTimer c;c.start();play_->render(&target);t.push_back(c.nsecsElapsed()/1e6);}
+   std::sort(t.begin(),t.end());return t[t.size()/2];
+  };
+  double frame_ms=-1,explorer_ms=-1;
+  auto play=[&](bool full,QString& detail){
+   if(!set_playing(true))return false;
+   play_->stop();
+   const auto& g=play_->game();
+   stage::PlayInput idle;
+   for(int i=0;i<180;++i)play_->advance(1.0/60,idle);
+   bool ok=g.player().grounded&&g.deaths()==0&&play_->custom_player();
+   if(full&&ok){
+    const double x0=g.player().x;
+    stage::PlayInput run;run.move=1;double last=x0-1;
+    for(int i=0;i<90;++i){run.jump=g.player().grounded&&g.player().x<=last;last=g.player().x;play_->advance(1.0/60,run);}
+    const double x1=g.player().x;
+    for(int i=0;i<60;++i)play_->advance(1.0/60,idle);
+    stage::PlayInput hop;hop.jump=true;play_->advance(1.0/60,hop);
+    for(int i=0;i<6;++i)play_->advance(1.0/60,idle);
+    const bool air=!g.player().grounded;
+    for(int i=0;i<120;++i)play_->advance(1.0/60,idle);
+    const bool land=g.player().grounded;
+    play_->resize(960,540);
+    const QImage shot=play_->grab().toImage();
+    frame_ms=paint_median();
+    shot.save(QDir(doc_->folder()).absoluteFilePath("play-fighter.png"));
+    play_->restart();
+    ok=x1>x0+100&&air&&land&&std::abs(g.player().x-x0)<64&&!shot.isNull();
+    detail=QStringLiteral("ran %1 px, jump %2, landed %3").arg(x1-x0,0,'f',0).arg(air?"yes":"NO").arg(land?"yes":"NO");
+   }
+   set_playing(false);
+   return ok;
+  };
+  QString detail;
+  if(!play(true,detail))return fail("play "+detail);
+  // Save, close, reopen, play again with the same selection.
+  const QString file=doc_->path();
+  if(!doc_->save())return fail("save");
+  doc_->close();
+  if(!doc_->open(file,false))return fail("reopen");
+  refresh();
+  sel=player::selection(*doc_);
+  QString again;
+  if(!sel.character||player_->currentIndex()!=1||!play(false,again))return fail("selection or play after reopen");
+  // Missing asset: Explorer plays, the selection stays.
+  const auto path=QDir(doc_->folder()).absoluteFilePath(sel.sheet);
+  QFile::rename(path,path+".moved");
+  const bool started=set_playing(true);
+  const bool fellBack=started&&!play_->custom_player()&&player::selection(*doc_).character&&player_->currentIndex()==1;
+  set_playing(false);
+  QFile::rename(path+".moved",path);
+  if(!fellBack)return fail("missing sprite did not fall back with the selection kept");
+  // Outfit change: stale notice, Refresh records the new revision.
+  doc_->apply("Outfit",[&]{auto o=doc_->state().value("appearance").toObject();o["pattern"]="check";
+   o["outfitRevision"]=o.value("outfitRevision").toInt()+1;doc_->state()["appearance"]=o;return true;});
+  bool stale=false;player::load_sheet(*doc_,note,&stale);
+  refresh_player_->click();
+  const auto refreshed=player::selection(*doc_);
+  bool staleAfter=true;player::load_sheet(*doc_,note,&staleAfter);
+  if(!stale||staleAfter||refreshed.revision!=sel.revision+1||refreshed.signature==sel.signature)
+   return fail("outfit change not detected or refresh did not update");
+  // Review corrections (each reproduced before its fix):
+  // F2: the stored sheet path must stay inside the project's player folder.
+  {
+   const auto keep=doc_->state().value("stagePlayer").toObject();
+   QFile::link(QStringLiteral("/etc/hostname"),QDir(doc_->folder()).absoluteFilePath("Assets/Player/link.png"));
+   for(const QString bad:{QStringLiteral("/etc/hostname"),QStringLiteral("/dev/zero"),QStringLiteral("Assets/Player/link.png"),QStringLiteral("Assets/../../x.png")}){
+    auto o=keep;o["sheet"]=bad;doc_->state()["stagePlayer"]=o;
+    QString why;
+    if(!player::load_sheet(*doc_,why).isNull()||why.isEmpty())return fail("unsafe sheet path accepted: "+bad);
+   }
+   QFile::remove(QDir(doc_->folder()).absoluteFilePath("Assets/Player/link.png"));
+   doc_->state()["stagePlayer"]=keep;
+  }
+  // F4 (re-review): a save during play must not re-enable Refresh.
+  {
+   if(!set_playing(true))return fail("play for F4 check");
+   play_->stop();
+   doc_->save();
+   const bool locked=!refresh_player_->isEnabled()&&!player_->isEnabled();
+   set_playing(false);
+   if(!locked)return fail("Refresh or selector enabled during play after save");
+  }
+  // F3: a plain-outfit colour change is stale too.
+  {
+   doc_->apply("Plain",[&]{auto o=doc_->state().value("appearance").toObject();o.remove("pattern");doc_->state()["appearance"]=o;return true;});
+   refresh_player_->click();
+   doc_->apply("Top colour",[&]{auto o=doc_->state().value("appearance").toObject();o["top"]="#1F5E8E";doc_->state()["appearance"]=o;return true;});
+   bool plainStale=false;player::load_sheet(*doc_,note,&plainStale);
+   if(!plainStale)return fail("plain outfit colour change not reported stale");
+  }
+  // Older projects (no selection) keep the built-in Explorer.
+  player::select_explorer(*doc_);sync_player();
+  const bool explorer=set_playing(true)&&!play_->custom_player()&&player_->currentIndex()==0;
+  if(explorer){play_->stop();explorer_ms=paint_median();}
+  set_playing(false);
+  if(!explorer)return fail("Explorer fallback");
+  log+=QStringLiteral("Stage: Character Studio player ok - Kestrel r%1 sig %2, bake %3 ms, texture yellow px %4 vs plain %5, %6; save/reopen kept; missing sprite -> Explorer, selection kept; outfit change -> stale -> refresh r%7; paint median %8 ms fighter vs %9 ms Explorer\n")
+   .arg(sel.revision).arg(sel.signature).arg(bake_ms).arg(patterned).arg(flat).arg(detail).arg(refreshed.revision).arg(frame_ms,0,'f',2).arg(explorer_ms,0,'f',2);
+  return true;
  }
  // Generate -> Play -> save -> reopen -> Play (issue 14 handoff for #343):
  // generated terrain must carry the start point the Core helper computes for

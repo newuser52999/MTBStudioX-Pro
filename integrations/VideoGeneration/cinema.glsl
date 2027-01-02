@@ -42,7 +42,9 @@ void main() {
 uniform mat4 vp;
 in vec3 normal, color;
 in vec2 surface;
+in vec4 cloth; // Studio outfit: direction around the bone (x, z), v, garment (0 none, 1 top, 2 bottoms)
 out vec3 world, n, albedo, rest;
+out vec4 clothing;
 out vec2 finish;
 void main() {
     mat4 skin=skinMatrix();
@@ -51,6 +53,7 @@ void main() {
     rest=point;
     albedo=color;
     finish=surface;
+    clothing=cloth;
     gl_Position=vp*vec4(world,1.);
 }
 #endif
@@ -158,8 +161,10 @@ void main() {
 }
 #endif
 #ifdef ACTOR
-uniform sampler2D field, shade, skinMap, skinNormal;
+uniform sampler2D field, shade, skinMap, skinNormal, outfitTop, outfitBottoms;
+uniform bool outfitOn;
 in vec3 world, n, albedo, rest;
+in vec4 clothing;
 in vec2 finish;
 const float pi=3.14159265;
 
@@ -225,6 +230,16 @@ void main() {
     float dirt=texture(field,uv*.045+vec2(.31,.66)).r;
     float dust=smoothstep(.54,.95,dirt+.21*grain)*(1.-smoothstep(.06,.95,rest.y/scale));
     vec3 base=albedo*(1.+grain*.22+mottle*.18+(cloth?.37*weave:0.));
+    // Same procedural image and UVs as the exported GLB's outfit primitives.
+    if(outfitOn&&clothing.w>.5){
+        // The direction interpolates through the seam; u comes from it per
+        // fragment and its derivatives are unwrapped, as the GLB's welds are.
+        vec2 st=vec2(2.*(atan(clothing.x,clothing.y)/(2.*pi)+.5),clothing.z);
+        vec2 gx=dFdx(st),gy=dFdy(st);
+        gx.x-=2.*floor(gx.x/2.+.5);gy.x-=2.*floor(gy.x/2.+.5);
+        vec3 t=clothing.w>1.5?textureGrad(outfitBottoms,st,gx,gy).rgb:textureGrad(outfitTop,st,gx,gy).rgb;
+        base=pow(t,vec3(2.2))*(1.+grain*.22+mottle*.18);
+    }
     if(!visor)base=mix(base,vec3(.32,.12,.048),dust*.43);
     rough=clamp(rough+.123*grain+.086*mottle+.2*dust,.09,.94);
     bool skin=surfaceID==7, eyeSurface=surfaceID==8, hair=surfaceID==9;

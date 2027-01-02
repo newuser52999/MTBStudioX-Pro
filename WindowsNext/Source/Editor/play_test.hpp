@@ -24,6 +24,11 @@ public:
  bool advance(double seconds,const stage::PlayInput& input);
  const stage::StagePlay& game()const{return game_;}
  bool restart();
+ // Player sheet: 7 x 3 cells of 256 px (see player_sprite.hpp). A null
+ // image restores the built-in Explorer.
+ void set_player(const QImage& sheet);
+ bool custom_player()const{return custom_;}
+ const QImage& player_sheet()const{return ember_;}
 Q_SIGNALS:
  void stop_requested();
  void status_changed(const QString& text);
@@ -40,7 +45,7 @@ private:
  bool left_=false,right_=false;
  QTimer timer_;
  QElapsedTimer clock_;
- bool showFace_=false;
+ bool showFace_=false,custom_=false;
  QImage ember_{":/editor/ember.png"},basin_{":/editor/basin.jpg"};
  double camera_x_=0,stride_=0;
  unsigned failures_=0;

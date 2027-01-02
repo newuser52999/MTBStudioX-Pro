@@ -1,6 +1,7 @@
 #include "cinema_scene.hpp"
 #include "character_style.hpp"
 #include "human_head_data.hpp"
+#include "cinema_outfit.hpp"
 #include <cmath>
 #include <numbers>
 #include <tuple>
@@ -22,6 +23,11 @@ struct Tailor {
  Scene& scene;
  const CharacterModel& m;
  const QJsonObject& o;
+ // Garment being emitted (1 top, 2 bottoms, 0 other) while tagging the
+ // patterned outfit. Set by the caller, never inferred from colour.
+ quint8 garment=0;
+ bool tagging=false;
+ template<class F> void wear(quint8 g,F&& emit){const auto outer=garment;garment=g;emit();garment=outer;}
  C paint(style::Dye d)const{
   const C base=style::color(m,o,d);
   if(!d.roots&&QLatin1StringView(d.key)!="skin")return base;
@@ -57,6 +63,10 @@ struct Tailor {
   for(int i=1;i<rows;++i)for(int j=0;j<sides;++j)vertex(i,j);
   const auto last=quint32(scene.vertices.size());
   vertex(rows,0);
+  if(tagging){
+   Q_ASSERT(scene.outfit.size()==first); // every emitter goes through surface()
+   scene.outfit.resize(scene.vertices.size(),garment);
+  }
   auto tri=[&](quint32 a,quint32 b,quint32 c){
    auto& v=scene.vertices;
    const auto n=V::crossProduct(v[b].position-v[a].position,v[c].position-v[a].position);
@@ -552,13 +562,13 @@ struct Tailor {
   const float thigh=hip*(.54f+.38f*body(Body::Thighs))*(.88f+.14f*bulk);
   const float calf=(.045f+.045f*body(Body::Calves))*bulk;
   const float seat=hip+thigh;
-  oval(1,joint(1),{seat,.129f,.127f},pants,0,2);
+  wear(2,[&]{oval(1,joint(1),{seat,.129f,.127f},pants,0,2);});
   const V base=joint(3);
   const float hem=-drop+.047f;
-  profile(3,base,shirt,{{hem,0,0},{hem,seat*.98f,.139f},{hem+.055f,seat*.95f,.142f},
+  wear(1,[&]{profile(3,base,shirt,{{hem,0,0},{hem,seat*.98f,.139f},{hem+.055f,seat*.95f,.142f},
       {hem*.58f,waist,.12f},{-.156f,chest,.142f,.012f},{-.068f,chest*1.06f,.145f,.008f},
       {-.018f,shoulder,.124f,.003f},{.016f,shoulder,.112f},
-      {.049f,shoulder*.9f,.093f},{.066f,shoulder*.67f,.08f},{.073f,.079f,.074f},{.074f,0,0}});
+      {.049f,shoulder*.9f,.093f},{.066f,shoulder*.67f,.08f},{.073f,.079f,.074f},{.074f,0,0}});});
   const float stripe=.034f*style::amount(o,"stripe",.22f);
   if(stripe>.0002f){
    // A contrasting band tracks the shoulder yoke even on a narrow chest.
@@ -595,9 +605,11 @@ struct Tailor {
    const int a=6+side*4,t=14+side*4;
    const float sign=side?1.f:-1.f;
    const C sleeveColor=top==3?skin:shirt;
-   oval(a,joint(a)+V(-sign*arm*.11f,-arm*.12f,0),{arm*1.13f,arm*1.04f,arm*1.08f},sleeveColor,0,2);
-   if(top==1)sleeve(a,a+1,.046f,.55f,arm,arm,shirt);
-   else sleeve(a,a+1,.04f,1.01f,arm*.99f,arm*.76f,sleeveColor);
+   wear(top==3?0:1,[&]{
+    oval(a,joint(a)+V(-sign*arm*.11f,-arm*.12f,0),{arm*1.13f,arm*1.04f,arm*1.08f},sleeveColor,0,2);
+    if(top==1)sleeve(a,a+1,.046f,.55f,arm,arm,shirt);
+    else sleeve(a,a+1,.04f,1.01f,arm*.99f,arm*.76f,sleeveColor);
+   });
    if(top!=3&&stripe>.0002f){
     const float span=stripe/(joint(a+1)-joint(a)).length();
     sleeve(a,a+1,.28f-span,.28f+span,arm*1.07f,arm*1.05f,accent);
@@ -608,8 +620,10 @@ struct Tailor {
    }
    const bool longSleeve=top==0||top==2;
    const C fore=longSleeve?shirt:skin;
-   oval(a+1,joint(a+1),{arm*.8f,arm*.82f,arm*.82f},fore);
-   sleeve(a+1,a+2,-.04f,1.03f,arm*.8f,arm*.59f,fore);
+   wear(longSleeve?1:0,[&]{
+    oval(a+1,joint(a+1),{arm*.8f,arm*.82f,arm*.82f},fore);
+    sleeve(a+1,a+2,-.04f,1.03f,arm*.8f,arm*.59f,fore);
+   });
    if(longSleeve)sleeve(a+1,a+2,.84f,1.05f,arm*.68f,arm*.65f,accent);
    sleeve(a+2,a+3,-.04f,.76f,arm*.51f,.048f,skin);
    oval(a+3,joint(a+3),{.067f,.039f,.061f},skin);
@@ -626,14 +640,16 @@ struct Tailor {
     }
    }
    const C leg=lower==1?skin:pants;
-   sleeve(t,t+1,-.06f,1.f,thigh,calf*.91f,leg);
+   wear(lower==1?0:2,[&]{sleeve(t,t+1,-.06f,1.f,thigh,calf*.91f,leg);});
    if(lower==1){
-    sleeve(t,t+1,-.07f,.63f,thigh*1.04f,thigh*.99f,pants);
+    wear(2,[&]{sleeve(t,t+1,-.07f,.63f,thigh*1.04f,thigh*.99f,pants);});
     sleeve(t,t+1,.57f,.64f,thigh*1.02f,thigh*1.01f,accent);
    }
    if(lower==2)oval(t,joint(t)+V(sign*thigh*.83f,-.24f,.027f),{.037f,.084f,.069f},pants.lighter(125));
-   oval(t+1,joint(t+1),{calf*.91f,calf*.95f,calf*.94f},leg);
-   sleeve(t+1,t+2,0,1,calf,calf*.68f,leg);
+   wear(lower==1?0:2,[&]{
+    oval(t+1,joint(t+1),{calf*.91f,calf*.95f,calf*.94f},leg);
+    sleeve(t+1,t+2,0,1,calf,calf*.68f,leg);
+   });
    const float boot=shoe==1?.43f:shoe==2?.76f:.92f;
    sleeve(t+1,t+2,boot,1.15f,calf*1.11f,.069f,footwear);
    sleeve(t+1,t+2,boot,boot+.068f,calf*1.16f,calf*1.16f,accent);
@@ -646,7 +662,14 @@ struct Tailor {
 }
 void fit_character(Scene& scene){
  Tailor design{scene,scene.recipe.model,scene.recipe.appearance};
+ scene.outfit.clear();
+ if(outfit_pattern(scene.recipe.appearance)!="none"){
+  scene.outfit.assign(scene.vertices.size(),0);
+  design.tagging=true;
+ }
  design.outfit();
+ design.tagging=false;
+
  // Both ends of a seam use the same bind-space weight field. The GLB,
  // lit pass and shadow pass all consume these two normalized influences.
  const auto smooth=[](float t){
@@ -672,7 +695,16 @@ void fit_character(Scene& scene){
   if(v.blend==0)v.secondary=0;
   if(v.blend==1){v.joint=v.secondary;v.secondary=v.blend=0;}
  }
+ // Per-vertex copy of the export mapping for the renderer (the GLB welds
+ // per triangle instead, so seams there are exact).
+ for(std::size_t i=0;i<scene.outfit.size();++i)if(scene.outfit[i]){
+  auto& v=scene.vertices[i];
+  const auto uv=outfit_uv(scene,quint32(i),int(v.joint));
+  const float a=(uv.x()-.5f)*2*std::numbers::pi_v<float>;
+  v.cloth={std::sin(a),std::cos(a),uv.y(),float(scene.outfit[i])};
+ }
  if(scene.recipe.appearance.value("human").toBool(true))design.human_portrait();
  else design.portrait();
+ if(!scene.outfit.empty())scene.outfit.resize(scene.vertices.size(),0);
 }
 }

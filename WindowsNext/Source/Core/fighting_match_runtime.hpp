@@ -28,6 +28,18 @@ public:
  bool select_next(unsigned team,unsigned slot){return roster_.select_next(team,slot);}
  bool attacking(unsigned team)const{return team>=1&&team<=2&&moves_[team-1].active_move()!=0;}
  const RosterHealth& roster()const{return roster_;}
+ // Hit reaction: stops the team's current move (no further hits from it) and
+ // clears buffered commands, as on a knock-out.
+ bool interrupt(unsigned team){
+  if(team<1||team>2)return false;
+  const auto i=team-1;dispatch_.reset_player(i);moves_[i].cancel(animations_[i]);damage_[i].begin_move();return true;
+ }
+ // Guard for the active fighter of a team (Health::blocking quarters damage).
+ bool set_blocking(unsigned team,bool on){
+  const auto* h=roster_.active_health(team);if(!h)return false;
+  if(h->blocking==on)return true;
+  Health v=*h;v.blocking=on;return roster_.commit_health(team,roster_.round().active(team),v);
+ }
  bool tick(unsigned team,std::uint64_t frame,const mtb::input::GamepadState& input,const HitboxWorld& world,std::uint64_t attackbox,std::uint64_t opponent_hurtbox,unsigned amount){
  if(team>=1&&team<=2)last_[team-1]={};
  if(team<1||team>2||roster_.round().state()!=RoundState::Fighting||!roster_.active_health(team))return false;
