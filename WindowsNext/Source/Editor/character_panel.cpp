@@ -206,7 +206,8 @@ CharacterPanel::CharacterPanel(EditorDocument& doc,CharacterView& view):doc_(doc
   auto* box=new QComboBox;
   box->setObjectName("OutfitPattern");
   box->setAccessibleName(tr("Outfit pattern"));
-  const QStringList names{tr("Plain (vertex colour)"),tr("Chevron"),tr("Check"),tr("Stripes")};
+  const QStringList names{tr("Plain (vertex colour)"),tr("Chevron"),tr("Check"),tr("Stripes"),tr("Tartan")};
+  Q_ASSERT(names.size()==cinema::outfitPatterns.size());
   for(int i=0;i<cinema::outfitPatterns.size();++i)box->addItem(names.at(i),cinema::outfitPatterns.at(i));
   clothing->addRow(tr("Outfit texture"),box);
   connect(box,&QComboBox::currentIndexChanged,this,[=,this](int index){

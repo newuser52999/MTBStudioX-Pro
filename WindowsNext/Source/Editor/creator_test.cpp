@@ -16,6 +16,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QSet>
 #include <QTextStream>
 #include <QUndoStack>
 #include <algorithm>
@@ -62,6 +63,19 @@ int creator_test(const QString& output){
   o["top"]="#8E1F2B";o["trim"]="#E8C04A";o["bottom"]="#23262E";
   doc.state()["appearance"]=o;return true;
  });
+ {// Tartan: offered in the panel, tiles seamlessly (symmetric 128 px sett,
+  // 2/2 twill), and differs from Check; selecting it is undoable.
+  auto o=doc.state().value("appearance").toObject();o["pattern"]="tartan";
+  const QImage t=outfit_texture(doc.character(),o,2);
+  bool tiles=!t.isNull()&&t.width()==256&&t.height()==256;
+  for(int y=0;tiles&&y<256;++y)for(int x=0;x<256;++x)
+   if(t.pixel(x,y)!=t.pixel((x+128)%256,(y+128)%256)){tiles=false;break;}
+  QSet<QRgb> colours;for(int y=0;y<256;++y)for(int x=0;x<256;++x)colours.insert(t.pixel(x,y)&0xFFFFFF);
+  o["pattern"]="check";
+  check(tiles&&colours.size()>=5&&t!=outfit_texture(doc.character(),o,2),"Character Studio: tartan texture tiles and is its own pattern");
+  check(combo("OutfitPattern","tartan")&&outfit_pattern(doc.state().value("appearance").toObject())=="tartan","Character Studio: tartan selectable");
+  doc.undo_stack()->undo();
+ }
  check(combo("OutfitPattern","chevron"),"Character Studio: outfit texture chevron");
  const auto appearance=[&]{return doc.state().value("appearance").toObject();};
  check(appearance().value("outfitRevision").toInt()==1,"outfit revision 1");

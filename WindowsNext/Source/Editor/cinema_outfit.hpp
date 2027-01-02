@@ -13,7 +13,7 @@
 #include <cmath>
 
 namespace mtb::editor::cinema {
-inline const QStringList outfitPatterns{"none","chevron","check","stripes"};
+inline const QStringList outfitPatterns{"none","chevron","check","stripes","tartan"};
 
 inline QString outfit_pattern(const QJsonObject& appearance){
  const auto p=appearance.value("pattern").toString("none");
@@ -39,6 +39,19 @@ inline QImage outfit_texture(const character::CharacterModel& m,const QJsonObjec
   for(int y=0;y<256;y+=64)for(int x=0;x<256;x+=64){p.drawRect(x,y,32,32);p.drawRect(x+32,y+32,32,32);}
   p.setBrush(trim);
   for(int k=0;k<256;k+=64){p.drawRect(k+30,0,4,256);p.drawRect(0,k+30,256,4);}
+ }else if(pattern=="tartan"){
+  // Original sett (not a registered tartan): base ground, a darker and a
+  // lighter band, thin Trim and pale lines, woven 2/2 twill so crossings mix.
+  // Symmetric 128-px repeat, so it tiles on both axes.
+  const QColor dark=base.darker(160),light=base.lighter(135),pale=QColor(210,205,185);
+  struct Band{int at,width;QColor c;};
+  const Band sett[]{{0,22,dark},{40,14,light},{60,3,trim},{64,22,dark},{98,2,pale},{110,14,light}};
+  QImage warp(256,256,QImage::Format_RGB32),weft(256,256,QImage::Format_RGB32);
+  warp.fill(base);weft.fill(base);
+  {QPainter a(&warp),b(&weft);a.setPen(Qt::NoPen);b.setPen(Qt::NoPen);
+   for(int k=0;k<256;k+=128)for(const auto& band:sett){a.setBrush(band.c);a.drawRect(k+band.at,0,band.width,256);b.setBrush(band.c);b.drawRect(0,k+band.at,256,band.width);}}
+  for(int y=0;y<256;++y){auto* row=reinterpret_cast<QRgb*>(image.scanLine(y));const auto* a=reinterpret_cast<const QRgb*>(warp.constScanLine(y));const auto* b=reinterpret_cast<const QRgb*>(weft.constScanLine(y));
+   for(int x=0;x<256;++x)row[x]=(((x+y)/2)%2)?a[x]:b[x];} // 2/2 twill
  }else{ // chevron
   p.setBrush(trim);
   for(int y=-64;y<320;y+=64)for(int x=0;x<256;x+=64){
