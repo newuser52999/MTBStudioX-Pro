@@ -90,6 +90,61 @@ int play_fight_check(const QString& project,const QString& folder){
  const double p50=ms.empty()?0:ms[ms.size()/2],p99=ms.empty()?0:ms[ms.size()*99/100],worst=ms.empty()?0:ms.back();
  unsigned over=0;for(double v:ms)over+=v>10.0;
  log<<QStringLiteral("step+paint(every 10th) ms: median %1 p99 %2 worst %3; steps over the 10 ms budget %4 of %5; wall %6 ms").arg(p50,0,'f',3).arg(p99,0,'f',3).arg(worst,0,'f',2).arg(over).arg(ms.size()).arg(total)<<Qt::endl;
+ // 120 fps presentation. The same scripted play through the real-time clock
+ // (pump) at a 60 Hz and a 120 Hz display: the simulation must be identical
+ // (same steps, same per-step hashes); at 120 Hz the blended draw must move
+ // on every frame while a fighter walks, and stay within the last step.
+ // Inputs change right after a frame at 60 Hz frame times that are not on a
+ // 10 ms step boundary, so both clocks give every step the same pads.
+ {
+  struct Run{std::vector<std::uint64_t> hashes;std::size_t steps=0;long verified=0;std::vector<double> drawn,real;std::vector<double> blends;bool ok=false;};
+  auto run=[&](int fps,bool interp){
+   Run r;EditorDocument d;FightView w;QString why2;
+   if(!load(d,w,project,why2))return r;
+   w.resize(960,540);w.open();w.stop();w.set_interpolation(interp);
+   auto press=[&](int k,bool down){QKeyEvent e(down?QEvent::KeyPress:QEvent::KeyRelease,k,Qt::NoModifier);QCoreApplication::sendEvent(&w,&e);};
+   for(int i=0;i<3;++i){press(Qt::Key_Return,true);press(Qt::Key_Return,false);}
+   if(w.screen()!=FightView::Screen::Bout)return r;
+   const int per=fps/60;
+   for(long k=1;k<=200000&&!w.finished();++k){
+    w.pump(1.0/fps);
+    if(fps==120&&k<=2400){r.drawn.push_back(w.drawn_positions()[0].x);r.real.push_back(w.bout().match.positions[0].x);r.blends.push_back(w.blend());}
+    if(k%per)continue;
+    const long j=k/per,ph=j%48; // 60 Hz frame index; ph values are never multiples of 3
+    if(ph==1)press(w.key_for(1,FightView::Right),true);
+    if(ph==20){press(w.key_for(1,FightView::Right),false);press(w.key_for(1,FightView::Attack),true);}
+    if(ph==22)press(w.key_for(1,FightView::Attack),false);
+    if(ph==35)press(w.key_for(1,FightView::Guard),true);
+    if(ph==44)press(w.key_for(1,FightView::Guard),false);
+   }
+   fighting::BoutState s;r.verified=fighting::verify_bout(w.replay(),s,&r.hashes);
+   r.steps=w.replay().steps.size();r.ok=w.finished();
+   return r;
+  };
+  const Run a=run(60,true),b=run(120,true),c=run(120,false);
+  check(a.ok&&b.ok&&c.ok,QStringLiteral("bout finished through the real-time clock at 60 and 120 Hz (%1 / %2 steps)").arg(a.steps).arg(b.steps));
+  check(a.verified==-1&&b.verified==-1&&a.steps==b.steps&&a.hashes==b.hashes&&b.hashes==c.hashes,
+        "60 Hz and 120 Hz displays give the identical simulation (steps and per-step hashes), blending on or off");
+  auto repeats=[](const Run& r,long& moving){
+   long rep=0;moving=0;
+   for(std::size_t k=2;k+2<r.real.size();++k){
+    const bool walking=r.real[k-2]!=r.real[k]&&r.real[k]!=r.real[k+2]&&std::abs(r.real[k+2]-r.real[k-2])<20;
+    if(!walking)continue;++moving;rep+=r.drawn[k]==r.drawn[k-1];
+   }
+   return rep;
+  };
+  long mb=0,mc=0;const long rb=repeats(b,mb),rc=repeats(c,mc);
+  bool within=true,blendOk=true,offExact=true;
+  for(std::size_t k=2;k<b.real.size();++k){
+   const double lo=std::min({b.real[k],b.real[k-1],b.real[k-2]}),hi=std::max({b.real[k],b.real[k-1],b.real[k-2]});
+   if(std::abs(b.real[k]-b.real[k-2])<40&&(b.drawn[k]<lo-1e-9||b.drawn[k]>hi+1e-9))within=false;
+   if(!(b.blends[k]>=0&&b.blends[k]<=1))blendOk=false;
+  }
+  for(std::size_t k=0;k<c.real.size();++k)if(c.drawn[k]!=c.real[k])offExact=false;
+  check(mb>50&&rb*100<=mb&&rc*100>=mc*8,QStringLiteral("120 Hz walking frames that repeat the last drawn position: blended %1 of %2, unblended %3 of %4").arg(rb).arg(mb).arg(rc).arg(mc));
+  check(within&&blendOk,"blended position stays between the last two steps (at most one 10 ms step behind); blend within 0..1");
+  check(offExact,"blending off draws the current step exactly");
+ }
  log<<(failures?"PLAY FIGHT CHECK FAILED ":"PLAY FIGHT CHECK PASSED ")<<failures<<Qt::endl;
  return failures?3:0;
 }

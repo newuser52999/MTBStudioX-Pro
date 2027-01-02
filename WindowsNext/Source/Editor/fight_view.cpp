@@ -179,7 +179,7 @@ QImage FightView::stage_image(QSize size,const arena::View& v)const{
 
 arena::View FightView::stage_view()const{
  if(viewOverride_)return *viewOverride_;
- const auto& p=bout_.match.positions;
+ const auto p=drawn_positions();
  return arena::view_for(p[0].x+p[0].width/2,p[1].x+p[1].width/2);
 }
 
@@ -261,7 +261,7 @@ void FightView::start_bout(){
  replay_.fighter[0]=fighter_id(1).toStdString();replay_.fighter[1]=fighter_id(2).toStdString();replay_.arena=arena_id().toStdString();
  for(auto& f:replay_.fighter)if(!fighting::valid_replay_id(f))f="fighter";
  fighting::start_bout(bout_,config_,rules_);
- screen_=Screen::Bout;pending_=0;
+ screen_=Screen::Bout;pending_=0;prev_=bout_.match.positions;blend_=1;
  Q_EMIT status_changed(tr("%1 vs %2 - %3").arg(name(1),name(2),arenaList_[std::size_t(arena_)].name));
 }
 
@@ -269,7 +269,9 @@ bool FightView::advance(){
  if(screen_!=Screen::Bout)return false;
  const fighting::CpuOpponent cpu{seed_,unsigned(std::max(cpuLevel_,0))};
  const auto p2=versus_?resolved(2):cpu.pad(bout_.match,2);
+ prev_=bout_.match.positions;
  const bool ok=fighting::record_bout_step(bout_,replay_,{resolved(1),p2});
+ blend_=1; // stepped by hand: draw this step (pump() sets the blend)
  if(bout_.phase==fighting::BoutPhase::Finished){
   screen_=Screen::Results;menu_=0;
   Q_EMIT status_changed(bout_.bout_winner?tr("%1 wins the bout %2-%3").arg(name(bout_.bout_winner)).arg(bout_.wins[0]).arg(bout_.wins[1]):tr("Drawn bout"));
@@ -290,22 +292,40 @@ bool FightView::load_replay(const fighting::Replay& r){
  set_cpu(r.cpu[1]); // -1: two players (HUD shows no CPU label)
  source_=r;playback_=0;playing_back_=true;stop();
  if(!fighting::start_bout(bout_,r.config,r.rules))return false;
- screen_=Screen::Bout;
+ screen_=Screen::Bout;prev_=bout_.match.positions;blend_=1;
  return true;
 }
 bool FightView::playback_step(){
  if(!playing_back_||playback_>=source_.steps.size())return false;
+ prev_=bout_.match.positions;
  fighting::step_bout(bout_,source_.steps[playback_].pads,source_.config);
- ++playback_;
+ ++playback_;blend_=1;
  return true;
 }
 
 void FightView::tick(){
  const qint64 now=clock_.nsecsElapsed();
- pending_+=std::min((now-lastNs_)/1e9,0.08);lastNs_=now;
+ pump((now-lastNs_)/1e9);lastNs_=now;
+ update();
+}
+
+void FightView::pump(double seconds){
+ pending_+=std::clamp(seconds,0.0,0.08);
  for(int n=0;n<8&&pending_>=config_.dt&&screen_==Screen::Bout;++n){pending_-=config_.dt;advance();}
  if(screen_!=Screen::Bout)pending_=0;
- update();
+ blend_=screen_==Screen::Bout&&config_.dt>0?std::clamp(pending_/config_.dt,0.0,1.0):1.0;
+}
+
+std::array<scene2d::Bounds,2> FightView::drawn_positions()const{
+ auto out=bout_.match.positions;
+ if(!interp_||blend_>=1)return out;
+ for(std::size_t i=0;i<2;++i){
+  const auto& a=prev_[i];const auto& b=bout_.match.positions[i];
+  // A jump of more than 40 units in one step is a reset (new round), not motion.
+  if(std::abs(b.x-a.x)>40||std::abs(b.y-a.y)>40)continue;
+  out[i].x=a.x+(b.x-a.x)*blend_;out[i].y=a.y+(b.y-a.y)*blend_;
+ }
+ return out;
 }
 
 void FightView::menu_key(int key){
@@ -423,17 +443,18 @@ void FightView::draw_fighters(QPainter& p){
  auto& m=bout_.match;
  const double sx=width()/640.0,floor=height()*.82;
  for(unsigned i=0;i<2;++i){
-  const auto& b=m.positions[i];
+  const auto& real=m.positions[i];
+  auto b=real;b.x=drawn_positions()[i].x; // 120 fps blend; sprite choice below uses the real step
   // On the layered arena the fighters live in the same window as the floor
   // (review fix: they used to slide against it).
   const bool staged=arena_id()=="stage";const auto v=staged?stage_view():arena::View{};
   const double h=b.height*sx*1.5*v.zoom,cx=staged?arena::to_view_x(b.x+b.width/2,v,width()):(b.x+b.width/2)*sx;
   const auto react=bout_.reaction[i].kind;
-  int cell=1+int(std::fmod(b.x/6.0,20.0));
+  int cell=1+int(std::fmod(real.x/6.0,20.0));
   if(m.stage.match().attacking(i+1))cell=9;
   if(react==fighting::Reaction::Hitstun)cell=19;
   if(react==fighting::Reaction::Rising)cell=9;
-  if(std::abs(b.x-(i?500:100))<0.01)cell=0;
+  if(std::abs(real.x-(i?500:100))<0.01)cell=0;
   const QRectF src(cell%7*256,cell/7*256,256,256);
   p.save();p.translate(cx,floor);
   if(m.facing.faces_left(i+1))p.scale(-1,1);

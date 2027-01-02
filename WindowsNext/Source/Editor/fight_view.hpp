@@ -70,6 +70,18 @@ public:
  Screen screen()const{return screen_;}
  // Deterministic stepping for tests and the clock: one fixed step.
  bool advance();
+ // The real-time clock: adds `seconds` of wall time, runs the 100 Hz steps
+ // that are due (at most 8), then sets the draw blend for the remainder.
+ // tick() calls this; checks call it with a scripted frame clock.
+ void pump(double seconds);
+ // 120 fps presentation (on by default): fighters and camera are drawn at
+ // previous + blend x (current - previous), blend = leftover time / step.
+ // Drawing only - the simulation, replays and hashes are untouched. Adds at
+ // most one step (10 ms) of display lag. Off: draw the current step.
+ void set_interpolation(bool on){interp_=on;update();}
+ bool interpolation()const{return interp_;}
+ double blend()const{return blend_;}
+ std::array<scene2d::Bounds,2> drawn_positions()const;
  void set_pad(unsigned player,const input::GamepadState& pad); // host controller state
  input::GamepadState resolved(unsigned player)const;          // keyboard + controller after remapping
  int key_for(unsigned player,Action a)const{return player>=1&&player<=2&&a>=0&&a<ActionCount?keys_[player-1][a]:0;}
@@ -111,6 +123,7 @@ private:
  fighting::BoutRules rules_;
  fighting::Replay replay_;
  QTimer timer_;QElapsedTimer clock_;double pending_=0;qint64 lastNs_=0;
+ std::array<scene2d::Bounds,2> prev_{};double blend_=1;bool interp_=true;
  std::set<int> held_;
  std::array<input::GamepadState,2> pads_{};
  std::vector<FighterEntry> roster_;

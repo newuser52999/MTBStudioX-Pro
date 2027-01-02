@@ -27,3 +27,9 @@ Determinism: build the Core simulation without FMA contraction. `cmake/MtbNoFpCo
 Fixtures:
 - `Tests/fixtures/fighting/round-v2.mtbreplay` (`-text` in `.gitattributes`): a 717-step round recorded by the Linux editor (Kestrel vs Explorer at CPU level 2).
 - `Tests/fighting_match_step_test.cpp` replays it on every host and compares the hash after each step. A host whose maths differs fails at the first step that differs.
+
+## Presentation clock (FightView, v1)
+- `pump(seconds)`: real-time clock; runs due 100 Hz steps (max 8 per call, 80 ms cap), then `blend()` = leftover / step.
+- `advance()` / `playback_step()`: one step by hand; `blend()` = 1 (draw that step).
+- `drawn_positions()`: previous + blend × (current − previous); a jump over 40 units in one step is treated as a reset and not blended.
+- `set_interpolation(false)`: draw the current step. Simulation, replays and hashes never read the blend.
