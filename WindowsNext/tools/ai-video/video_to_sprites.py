@@ -74,8 +74,17 @@ def cut(frame, key, tol):
                     if 0 <= yy < solid.shape[0] and 0 <= xx < solid.shape[1] and solid[yy, xx] and not lab[yy, xx]:
                         lab[yy, xx] = n; q.append((yy, xx))
             if cnt > best_n: best, best_n = n, cnt
-        rgba[(lab != best) & (alpha <= 0.999)] = 0
-        rgba[(lab != best) & solid, 3] = 0
+        # Keep the soft edge around the kept region (review fix: edge pixels with alpha <= 0.5
+        # have no label and were all cleared, which made the edge hard). Clear everything
+        # outside the kept region grown by 3 px, and the other solid regions.
+        keep = lab == best
+        grown = keep.copy()
+        for _ in range(3):
+            g = grown.copy()
+            g[1:] |= grown[:-1]; g[:-1] |= grown[1:]; g[:, 1:] |= grown[:, :-1]; g[:, :-1] |= grown[:, 1:]
+            grown = g
+        rgba[~grown] = 0
+        rgba[(~keep) & solid] = 0
     return rgba
 
 def main():

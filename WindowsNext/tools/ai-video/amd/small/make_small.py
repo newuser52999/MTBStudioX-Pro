@@ -7,7 +7,7 @@ frame count (Wan needs 4n+1 frames), seconds and the video_to_sprites command th
 Refuses a profile whose weights loaded at once exceed usable_gb in profiles.json (exit 3).
 Nothing is downloaded or run.
 """
-import argparse, json, math, os, sys
+import argparse, json, math, os, shlex, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def sprite_tool():
@@ -43,7 +43,7 @@ def main():
     if a.cmd == 'list':
         for k, p in P['profiles'].items():
             gb, unk, ok = budget(p, usable)
-            print(f"{k:20} {p['width']}x{p['height']} {p['model']:44} weights {gb:.2f} GiB{' + '+str(len(unk))+' unknown' if unk else ''}  {'fits' if ok else 'TOO BIG'}  - {p['use_for']}")
+            print(f"{k:20} {p['width']}x{p['height']} {p['model']:44} weights {gb:.2f} GiB{' + '+str(len(unk))+' unknown' if unk else ''}  {('fits' if not unk else 'fits (known sizes only)') if ok else 'TOO BIG'}  - {p['use_for']}")
         return 0
 
     name = a.profile
@@ -63,7 +63,7 @@ def main():
         rate = ml.get('sim_rate_hz', 100)
         for mv in ml['moves']:
             sec = mv['steps'] / rate
-            gen_sec = max(sec, 0.7)                 # very short moves are generated a bit longer, then trimmed
+            gen_sec = max(sec, 0.7)                 # Wan's shortest clip is ~0.7 s; the sheet plays it over the move's steps (faster in game)
             fr = wan_frames(gen_sec, fps)
             if fr < mv['frames']:
                 print(f"FAIL {mv['id']}: {fr} generated frames is fewer than the {mv['frames']} sprite cells"); return 1
@@ -76,7 +76,7 @@ def main():
                                   'length_frames': fr, 'generated_seconds': round(fr / fps, 3), 'used_seconds': sec,
                                   'sampling_steps': prof['sampling_steps'],
                                   'prompt': f"{a.fighter}, {mv['reference']}. {ml['background_for_generation']}",
-                                  'output': clip, 'cut_command': ' '.join(cut)})
+                                  'output': clip, 'cut_command': shlex.join(cut)})
     else:
         lim = prof.get('max_seconds')
         if lim and a.seconds > lim:

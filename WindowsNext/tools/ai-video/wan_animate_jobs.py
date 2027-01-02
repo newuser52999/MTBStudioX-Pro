@@ -55,18 +55,19 @@ def main():
         save = f'"$OUT/{m["id"]}/process_results"'
         lines += [f'# --- {m["id"]}: {m["reference"]}',
                   f'if [ ! -f "$OUT/{m["id"]}/done" ]; then',
+                  f'  mkdir -p "$OUT/{m["id"]}" && touch "$OUT/{m["id"]}/stamp"',
                   f'  (cd "$WAN" && python ./wan/modules/animate/preprocess/preprocess_data.py \\',
                   f'     --ckpt_path "$CKPT/process_checkpoint" --video_path {q(vid)} --refer_path "$IMG" \\',
                   f'     --save_path {save} --resolution_area 1280 720 --retarget_flag --use_flux)',
                   f'  (cd "$WAN" && python generate.py --task animate-14B --ckpt_dir "$CKPT" \\',
                   f'     --src_root_path {save} --refert_num 1' + ('' if a.no_offload else ' --offload_model True --convert_model_dtype') + ')',
-                  f'  touch "$OUT/{m["id"]}/done"', 'fi',
-                  f'# UNVERIFIED: where generate.py writes its video. This takes the newest .mp4 in the Wan folder;',
-                  f'# check on the first run and change this line (or pass generate.py a save-file option) if needed.',
-                  f'CLIP=$(ls -t "$WAN"/*.mp4 2>/dev/null | head -1 || true)',
-                  f'if [ -z "$CLIP" ]; then echo "no clip found for {m["id"]}" >&2; exit 1; fi',
-                  f'cp "$CLIP" "$OUT/{m["id"]}.mp4"',
-                  f'python3 {q(os.path.join(tools, "video_to_sprites.py"))} "$OUT/{m["id"]}.mp4" "$SHEETS" --move {m["id"]} --frames {m["frames"]} --steps {m["steps"]} --cell 512 --key auto' + (' --loop' if m['loop'] else ''),
+                  f'  # UNVERIFIED: where generate.py writes its video. This takes the newest .mp4 in the Wan folder',
+                  f'  # written after this move started (review fix: an older clip is never reused); check on the first run.',
+                  f'  CLIP=$(find "$WAN" -maxdepth 1 -name "*.mp4" -newer "$OUT/{m["id"]}/stamp" -printf "%T@ %p\\n" 2>/dev/null | sort -n | tail -1 | cut -d" " -f2-)',
+                  f'  if [ -z "$CLIP" ]; then echo "no new clip written for {m["id"]}" >&2; exit 1; fi',
+                  f'  cp "$CLIP" "$OUT/{m["id"]}.mp4"',
+                  f'  python3 {q(os.path.join(tools, "video_to_sprites.py"))} "$OUT/{m["id"]}.mp4" "$SHEETS" --move {m["id"]} --frames {m["frames"]} --steps {m["steps"]} --cell 512 --key auto' + (' --loop' if m['loop'] else ''),
+                  f'  touch "$OUT/{m["id"]}/done"  # only after the clip is copied and cut', 'fi',
                   '']
     open(a.out, 'w').write('\n'.join(lines) + '\n'); os.chmod(a.out, 0o755)
     print(f'wrote {a.out}: {len(moves)} moves' + (f'; missing reference videos: {", ".join(missing)}' if missing else ''))

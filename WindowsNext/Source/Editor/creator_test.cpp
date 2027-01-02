@@ -69,7 +69,7 @@ int creator_test(const QString& output){
   const QImage t=outfit_texture(doc.character(),o,2);
   bool tiles=!t.isNull()&&t.width()==256&&t.height()==256;
   for(int y=0;tiles&&y<256;++y)for(int x=0;x<256;++x)
-   if(t.pixel(x,y)!=t.pixel((x+128)%256,(y+128)%256)){tiles=false;break;}
+   if(t.pixel(x,y)!=t.pixel((x+128)%256,y)||t.pixel(x,y)!=t.pixel(x,(y+128)%256)){tiles=false;break;} // each axis on its own (review fix)
   QSet<QRgb> colours;for(int y=0;y<256;++y)for(int x=0;x<256;++x)colours.insert(t.pixel(x,y)&0xFFFFFF);
   o["pattern"]="check";
   check(tiles&&colours.size()>=5&&t!=outfit_texture(doc.character(),o,2),"Character Studio: tartan texture tiles and is its own pattern");

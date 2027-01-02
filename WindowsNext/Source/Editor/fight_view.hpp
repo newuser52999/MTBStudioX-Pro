@@ -72,6 +72,7 @@ public:
  bool advance();
  // The real-time clock: adds `seconds` of wall time, runs the 100 Hz steps
  // that are due (at most 8), then sets the draw blend for the remainder.
+ // While paused, time is dropped and the picture stays as it was.
  // tick() calls this; checks call it with a scripted frame clock.
  void pump(double seconds);
  // 120 fps presentation (on by default): fighters and camera are drawn at
@@ -82,6 +83,7 @@ public:
  bool interpolation()const{return interp_;}
  double blend()const{return blend_;}
  std::array<scene2d::Bounds,2> drawn_positions()const;
+ const std::array<scene2d::Bounds,2>& previous_positions()const{return prev_;} // the step before the current one
  void set_pad(unsigned player,const input::GamepadState& pad); // host controller state
  input::GamepadState resolved(unsigned player)const;          // keyboard + controller after remapping
  int key_for(unsigned player,Action a)const{return player>=1&&player<=2&&a>=0&&a<ActionCount?keys_[player-1][a]:0;}

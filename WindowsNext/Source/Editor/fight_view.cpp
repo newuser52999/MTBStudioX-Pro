@@ -310,6 +310,7 @@ void FightView::tick(){
 }
 
 void FightView::pump(double seconds){
+ if(screen_==Screen::Paused)return; // review fix: no jump when pausing, no catch-up burst on resume
  pending_+=std::clamp(seconds,0.0,0.08);
  for(int n=0;n<8&&pending_>=config_.dt&&screen_==Screen::Bout;++n){pending_-=config_.dt;advance();}
  if(screen_!=Screen::Bout)pending_=0;

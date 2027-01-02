@@ -55,8 +55,18 @@ def _attend(q, k, v, dropout_p, softmax_scale, causal, window_size):
     # q,k,v: (b, h, s, d)
     k, v = _expand_kv(q, k, v)
     scale = softmax_scale if softmax_scale is not None else 1.0 / math.sqrt(q.shape[-1])
+    left, right = window_size if window_size is not None else (-1, -1)
+    if causal and left < 0 and right <= 0 and q.shape[2] == k.shape[2]:
+        # Fast path: plain causal, square - lets ROCm use its fused kernel (no mask in memory).
+        return F.scaled_dot_product_attention(q, k, v, dropout_p=dropout_p, scale=scale, is_causal=True)
     m = _mask(q.shape[2], k.shape[2], causal, window_size, q.device)
-    return F.scaled_dot_product_attention(q, k, v, attn_mask=m, dropout_p=dropout_p, scale=scale)
+    out = F.scaled_dot_product_attention(q, k, v, attn_mask=m, dropout_p=dropout_p, scale=scale)
+    if m is not None:
+        empty = ~m.any(-1)                  # query rows with no key to attend to
+        if bool(empty.any()):
+            # flash-attn returns 0 for them; some SDPA backends give NaN (review fix).
+            out = out.masked_fill(empty[None, None, :, None], 0)
+    return out
 
 
 def flash_attn_func(q, k, v, dropout_p=0.0, softmax_scale=None, causal=False, window_size=(-1, -1),

@@ -42,7 +42,7 @@ inline QImage outfit_texture(const character::CharacterModel& m,const QJsonObjec
  }else if(pattern=="tartan"){
   // Original sett (not a registered tartan): base ground, a darker and a
   // lighter band, thin Trim and pale lines, woven 2/2 twill so crossings mix.
-  // Symmetric 128-px repeat, so it tiles on both axes.
+  // The sett repeats every 128 px (twill every 4 px), so it tiles on both axes.
   const QColor dark=base.darker(160),light=base.lighter(135),pale=QColor(210,205,185);
   struct Band{int at,width;QColor c;};
   const Band sett[]{{0,22,dark},{40,14,light},{60,3,trim},{64,22,dark},{98,2,pale},{110,14,light}};

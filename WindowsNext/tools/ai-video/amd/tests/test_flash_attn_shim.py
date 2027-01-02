@@ -50,6 +50,16 @@ check('sliding window (2, 1)', flash_attn_func(q, k, v, window_size=(2, 1)), ref
 check('custom scale', flash_attn_func(q, k, v, softmax_scale=0.3), ref(q, k, v, 0.3))
 kg = torch.randn(2, 9, 2, 16, device=dev, dtype=torch.float64); vg = torch.randn(2, 9, 2, 16, device=dev, dtype=torch.float64)
 check('grouped-query (4 q heads, 2 kv heads)', flash_attn_func(q, kg, vg), ref(q, kg, vg, sc))
+# more queries than keys, causal: the first rows have no key at all -> 0, like flash-attn (review fix)
+qb = torch.randn(1, 9, 2, 16, device=dev, dtype=torch.float64); kb = torch.randn(1, 4, 2, 16, device=dev, dtype=torch.float64)
+ob = flash_attn_func(qb, kb, kb, causal=True)
+check('sq > sk causal: rows with no key are 0', ob[:, :5], torch.zeros_like(ob[:, :5]))
+check('sq > sk causal: the other rows match', ob[:, 5:], ref(qb, kb, kb, sc, causal=True)[:, 5:])
+check('causal + window together', flash_attn_func(q, k, v, causal=True, window_size=(3, -1)), ref(q, k, v, sc, causal=True, window=(3, 0)))
+qs = torch.randn(1, 8, 4, 16, device=dev, dtype=torch.float64); ks = torch.randn(1, 8, 4, 16, device=dev, dtype=torch.float64)
+check('square causal fast path', flash_attn_func(qs, ks, ks, causal=True), ref(qs, ks, ks, sc, causal=True))
+from flash_attn.flash_attn_interface import flash_attn_func as f2
+check('flash_attn.flash_attn_interface import works', f2(q, k, v), ref(q, k, v, sc))
 # varlen: two sequences of different lengths packed together equals running each alone.
 q1, q2 = torch.randn(5, 4, 16, dtype=torch.float64, device=dev), torch.randn(3, 4, 16, dtype=torch.float64, device=dev)
 k1, k2 = torch.randn(6, 4, 16, dtype=torch.float64, device=dev), torch.randn(4, 4, 16, dtype=torch.float64, device=dev)

@@ -97,8 +97,8 @@ int play_fight_check(const QString& project,const QString& folder){
  // Inputs change right after a frame at 60 Hz frame times that are not on a
  // 10 ms step boundary, so both clocks give every step the same pads.
  {
-  struct Run{std::vector<std::uint64_t> hashes;std::size_t steps=0;long verified=0;std::vector<double> drawn,real;std::vector<double> blends;bool ok=false;};
-  auto run=[&](int fps,bool interp){
+  struct Run{std::vector<std::uint64_t> hashes;std::size_t steps=0;long verified=0;std::vector<double> drawn,real;std::vector<double> blends;bool ok=false;long formulaBad=0,backwards=0,cameraBad=0,checkedFrames=0,pauseBad=0;};
+  auto run=[&](int fps,bool interp,bool pauseTest=false){
    Run r;EditorDocument d;FightView w;QString why2;
    if(!load(d,w,project,why2))return r;
    w.resize(960,540);w.open();w.stop();w.set_interpolation(interp);
@@ -109,6 +109,30 @@ int play_fight_check(const QString& project,const QString& folder){
    for(long k=1;k<=200000&&!w.finished();++k){
     w.pump(1.0/fps);
     if(fps==120&&k<=2400){r.drawn.push_back(w.drawn_positions()[0].x);r.real.push_back(w.bout().match.positions[0].x);r.blends.push_back(w.blend());}
+    if(fps==120){
+     // Review fix: check the exact blend for both fighters (x and y), its
+     // direction, and that the arena camera follows the blended positions.
+     const auto d=w.drawn_positions();const auto& cur=w.bout().match.positions;const auto& pr=w.previous_positions();const double bl=w.blend();
+     for(std::size_t i=0;i<2;++i){
+      const bool reset=std::abs(cur[i].x-pr[i].x)>40||std::abs(cur[i].y-pr[i].y)>40;
+      const double ex=(interp&&!reset)?pr[i].x+(cur[i].x-pr[i].x)*bl:cur[i].x,ey=(interp&&!reset)?pr[i].y+(cur[i].y-pr[i].y)*bl:cur[i].y;
+      r.formulaBad+=std::abs(d[i].x-ex)>1e-9||std::abs(d[i].y-ey)>1e-9;
+      r.backwards+=(d[i].x-pr[i].x)*(cur[i].x-pr[i].x)<-1e-12;
+     }
+     const auto v=w.stage_view(),e=arena::view_for(d[0].x+d[0].width/2,d[1].x+d[1].width/2);
+     r.cameraBad+=std::abs(v.left-e.left)>1e-9||std::abs(v.width-e.width)>1e-9||std::abs(v.zoom-e.zoom)>1e-9||std::abs(v.camera-e.camera)>1e-9;
+     ++r.checkedFrames;
+     if(k==1500&&pauseTest){ // pause mid-bout (own run: pausing clears held keys): the picture holds still, paused time is dropped
+      const auto before=w.drawn_positions();const double b0=w.blend();const auto s0=w.replay().steps.size();
+      press(Qt::Key_P,true);press(Qt::Key_P,false);
+      for(int n=0;n<240;++n)w.pump(1.0/120);
+      const auto held=w.drawn_positions();
+      r.pauseBad+=w.screen()!=FightView::Screen::Paused||w.blend()!=b0||w.replay().steps.size()!=s0||held[0].x!=before[0].x||held[1].x!=before[1].x;
+      press(Qt::Key_P,true);press(Qt::Key_P,false);
+      w.pump(1.0/120);
+      r.pauseBad+=w.screen()!=FightView::Screen::Bout||w.replay().steps.size()>s0+1; // no catch-up burst
+     }
+    }
     if(k%per)continue;
     const long j=k/per,ph=j%48; // 60 Hz frame index; ph values are never multiples of 3
     if(ph==1)press(w.key_for(1,FightView::Right),true);
@@ -121,7 +145,7 @@ int play_fight_check(const QString& project,const QString& folder){
    r.steps=w.replay().steps.size();r.ok=w.finished();
    return r;
   };
-  const Run a=run(60,true),b=run(120,true),c=run(120,false);
+  const Run a=run(60,true),b=run(120,true),c=run(120,false),d=run(120,true,true);
   check(a.ok&&b.ok&&c.ok,QStringLiteral("bout finished through the real-time clock at 60 and 120 Hz (%1 / %2 steps)").arg(a.steps).arg(b.steps));
   check(a.verified==-1&&b.verified==-1&&a.steps==b.steps&&a.hashes==b.hashes&&b.hashes==c.hashes,
         "60 Hz and 120 Hz displays give the identical simulation (steps and per-step hashes), blending on or off");
@@ -144,6 +168,9 @@ int play_fight_check(const QString& project,const QString& folder){
   check(mb>50&&rb*100<=mb&&rc*100>=mc*8,QStringLiteral("120 Hz walking frames that repeat the last drawn position: blended %1 of %2, unblended %3 of %4").arg(rb).arg(mb).arg(rc).arg(mc));
   check(within&&blendOk,"blended position stays between the last two steps (at most one 10 ms step behind); blend within 0..1");
   check(offExact,"blending off draws the current step exactly");
+  check(b.checkedFrames>1000&&b.formulaBad==0&&c.formulaBad==0&&b.backwards==0,QStringLiteral("both fighters drawn at previous + blend x (current - previous) on %1 frames, never moving backwards").arg(b.checkedFrames));
+  check(b.cameraBad==0&&c.cameraBad==0,"arena camera follows the blended positions on every frame");
+  check(d.ok&&d.checkedFrames>1500&&d.pauseBad==0&&d.formulaBad==0,"pause holds the picture still and resuming does not catch up on paused time");
  }
  log<<(failures?"PLAY FIGHT CHECK FAILED ":"PLAY FIGHT CHECK PASSED ")<<failures<<Qt::endl;
  return failures?3:0;
