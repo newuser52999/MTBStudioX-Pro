@@ -1,0 +1,71 @@
+{
+ "format": "MTB small profiles 1",
+ "machine": "Ryzen AI 9 HX 470, Radeon 890M (gfx1150), 32 GB shared RAM",
+ "usable_gb": 24,
+ "usable_note": "32 GB shared minus ~8 GB kept for Windows, ComfyUI and the editor. Change if your BIOS share differs.",
+ "status": "UNVERIFIED on AMD. File sizes are from the model pages; memory use while generating is not measured.",
+ "profiles": {
+  "sprite-small": {
+   "use_for": "fighter moves (idle, walk, jab ...) cut into 512 px sprite cells",
+   "model": "Wan2.2 TI2V 5B, GGUF Q4_K_M",
+   "files": [
+    {"name": "Wan2.2-TI2V-5B-Q4_K_M.gguf", "from": "huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF", "to": "ComfyUI/models/unet", "gib": 3.20},
+    {"name": "Wan2.2_VAE.safetensors", "from": "huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF (VAE folder)", "to": "ComfyUI/models/vae", "gib": 1.31},
+    {"name": "umt5 text encoder (fp8 or GGUF)", "from": "ComfyUI Wan 2.2 page", "to": "ComfyUI/models/text_encoders", "gib": null}
+   ],
+   "custom_nodes": ["ComfyUI-GGUF (city96)"],
+   "width": 704, "height": 704, "fps": 24, "sampling_steps": 20,
+   "settings": {"vae_tiling": true, "text_encoder_on_cpu": true}
+  },
+  "sprite-tiny": {
+   "use_for": "fast test passes of moves before the real run",
+   "model": "Wan2.2 TI2V 5B, GGUF Q3_K_S",
+   "files": [
+    {"name": "Wan2.2-TI2V-5B-Q3_K_S.gguf", "from": "huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF", "to": "ComfyUI/models/unet", "gib": 2.14},
+    {"name": "Wan2.2_VAE.safetensors", "from": "huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF (VAE folder)", "to": "ComfyUI/models/vae", "gib": 1.31},
+    {"name": "umt5 text encoder (fp8 or GGUF)", "from": "ComfyUI Wan 2.2 page", "to": "ComfyUI/models/text_encoders", "gib": null}
+   ],
+   "custom_nodes": ["ComfyUI-GGUF (city96)"],
+   "width": 480, "height": 480, "fps": 24, "sampling_steps": 12,
+   "settings": {"vae_tiling": true, "text_encoder_on_cpu": true}
+  },
+  "cutscene-small": {
+   "use_for": "story / intro / ending clips, 16:9",
+   "model": "Wan2.2 TI2V 5B, GGUF Q4_K_M",
+   "files": [
+    {"name": "Wan2.2-TI2V-5B-Q4_K_M.gguf", "from": "huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF", "to": "ComfyUI/models/unet", "gib": 3.20},
+    {"name": "Wan2.2_VAE.safetensors", "from": "huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF (VAE folder)", "to": "ComfyUI/models/vae", "gib": 1.31},
+    {"name": "umt5 text encoder (fp8 or GGUF)", "from": "ComfyUI Wan 2.2 page", "to": "ComfyUI/models/text_encoders", "gib": null}
+   ],
+   "custom_nodes": ["ComfyUI-GGUF (city96)"],
+   "width": 1280, "height": 704, "fps": 24, "sampling_steps": 20, "max_seconds": 5,
+   "settings": {"vae_tiling": true, "text_encoder_on_cpu": true}
+  },
+  "cutscene-14b-small": {
+   "use_for": "best-quality clips when time does not matter (two 14B experts, loaded one at a time)",
+   "model": "Wan2.2 I2V A14B, GGUF Q4_K_S high + low noise",
+   "files": [
+    {"name": "wan2.2 i2v A14B high-noise Q4_K_S.gguf", "from": "huggingface.co/QuantStack/Wan2.2-I2V-A14B-GGUF", "to": "ComfyUI/models/unet", "gib": 8.2},
+    {"name": "wan2.2 i2v A14B low-noise Q4_K_S.gguf", "from": "huggingface.co/QuantStack/Wan2.2-I2V-A14B-GGUF", "to": "ComfyUI/models/unet", "gib": 8.2},
+    {"name": "wan_2.1_vae.safetensors", "from": "huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "to": "ComfyUI/models/vae", "gib": null},
+    {"name": "umt5 text encoder (fp8 or GGUF)", "from": "ComfyUI Wan 2.2 page", "to": "ComfyUI/models/text_encoders", "gib": null}
+   ],
+   "loaded_at_once": ["wan2.2 i2v A14B high-noise Q4_K_S.gguf"],
+   "custom_nodes": ["ComfyUI-GGUF (city96)"],
+   "width": 832, "height": 480, "fps": 16, "sampling_steps": 20, "max_seconds": 5,
+   "settings": {"vae_tiling": true, "text_encoder_on_cpu": true, "unload_between_experts": true}
+  },
+  "arena-loop-small": {
+   "use_for": "moving layers for the 64-layer arenas (fire, water, cloth, sky), made to loop",
+   "model": "Wan2.2 TI2V 5B, GGUF Q4_K_M",
+   "files": [
+    {"name": "Wan2.2-TI2V-5B-Q4_K_M.gguf", "from": "huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF", "to": "ComfyUI/models/unet", "gib": 3.20},
+    {"name": "Wan2.2_VAE.safetensors", "from": "huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF (VAE folder)", "to": "ComfyUI/models/vae", "gib": 1.31},
+    {"name": "umt5 text encoder (fp8 or GGUF)", "from": "ComfyUI Wan 2.2 page", "to": "ComfyUI/models/text_encoders", "gib": null}
+   ],
+   "custom_nodes": ["ComfyUI-GGUF (city96)"],
+   "width": 1280, "height": 704, "fps": 24, "sampling_steps": 20, "max_seconds": 3,
+   "settings": {"vae_tiling": true, "text_encoder_on_cpu": true, "camera": "still", "loop": "first frame = last frame"}
+  }
+ }
+}

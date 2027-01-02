@@ -1,0 +1,17 @@
+{
+ "format": "MTB move list 1",
+ "sim_rate_hz": 100,
+ "note": "Timings are in 100 Hz simulation steps and are the presentation defaults; combat timing (startup/active/recovery, damage, specials, finishers) is owned by ChatGPT's combat rules and must not be changed here. 'frames' is how many sprite cells to cut from the clip.",
+ "background_for_generation": "flat magenta #FF00FF (or green #00FF00 if the fighter wears magenta), no floor shadow, full body in frame, camera still, side-on 3/4 view facing screen right",
+ "moves": [
+  {"id": "idle",      "frames": 8, "steps": 80,  "loop": true,  "reference": "stand in fighting stance, breathe, small bounce"},
+  {"id": "walk",      "frames": 8, "steps": 64,  "loop": true,  "reference": "walk forward two steps in stance, feet stay on the floor"},
+  {"id": "guard",     "frames": 2, "steps": 12,  "loop": false, "reference": "raise both forearms to block, hold"},
+  {"id": "jab",       "frames": 5, "steps": 22,  "loop": false, "reference": "fast straight punch with the lead hand and return"},
+  {"id": "heavy",     "frames": 8, "steps": 45,  "loop": false, "reference": "big wind-up, strong hook or kick, recover"},
+  {"id": "hit",       "frames": 3, "steps": 20,  "loop": false, "reference": "struck in the face, head snaps back, recover"},
+  {"id": "knockdown", "frames": 6, "steps": 50,  "loop": false, "reference": "knocked off the feet, fall backwards, land flat"},
+  {"id": "rising",    "frames": 6, "steps": 40,  "loop": false, "reference": "get up from lying on the back to stance"}
+ ],
+ "special_weapon_note": "Weapons (axe, swords, guns, bows) appear only in special attacks. Generate default moves unarmed; make separate clips for specials with the weapon prop."
+}
