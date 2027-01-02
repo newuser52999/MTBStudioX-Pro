@@ -55,7 +55,10 @@ for name in sorted(smoke_targets - set(counts)):
     problems.append(f"windows-smoke.yml builds {name}_test, which CMake does not define")
 
 if "--ctest-dir" in sys.argv:
-    build = sys.argv[sys.argv.index("--ctest-dir") + 1]
+    build = pathlib.Path(sys.argv[sys.argv.index("--ctest-dir") + 1]).resolve()  # absolute: never read as a ctest option
+    if not (build / "CTestTestfile.cmake").is_file():
+        sys.exit(f"{build} is not a configured CMake build folder")
+    build = str(build)
     listed = subprocess.run(["ctest", "--test-dir", build, "-N"], capture_output=True, text=True, check=True).stdout
     configured = {m for m in re.findall(r"Test\s+#\d+:\s+(\w+)", listed) if m.endswith("_test")}
     if not configured:
